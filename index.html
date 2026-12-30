@@ -2430,7 +2430,18 @@ td.mono { font-family: 'IBM Plex Mono', monospace; font-size: .77rem; color: var
 
   <!-- ══ TAB 7: MB51 เคลื่อนไหวพัสดุ ══ -->
   <div class="tab-panel" id="tab-mb51">
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn btn-ghost" data-m51view="main" style="background:var(--accent);color:var(--surface);border-color:var(--accent)" onclick="switchMb51View('main')">ภาพรวม</button><button class="btn btn-ghost" data-m51view="work" onclick="switchMb51View('work')">แยกตามงาน</button><button class="btn btn-ghost" data-m51view="r" onclick="switchMb51View('r')">สมดุลแบทช์ R</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn btn-ghost" data-m51view="main" style="background:var(--accent);color:var(--surface);border-color:var(--accent)" onclick="switchMb51View('main')">ภาพรวม</button><button class="btn btn-ghost" data-m51view="work" onclick="switchMb51View('work')">แยกตามงาน</button><button class="btn btn-ghost" data-m51view="r" onclick="switchMb51View('r')">สมดุลแบทช์ R</button>
+      <div class="ms-wrap" id="mb51WhWrap">
+        <div class="ms-btn" id="mb51WhBtn" onclick="toggleMs('mb51Wh')">ที่จัดเก็บ</div>
+        <div class="ms-dropdown" id="mb51WhDrop">
+          <div class="ms-search"><input type="text" placeholder="ค้นหา…" oninput="filterMsList('mb51Wh',this.value)"></div>
+          <div class="ms-actions"><button class="ms-action" onclick="_mb51Wh45()">45 แห่งของแผนก</button>
+          <button class="ms-action" onclick="selectAllMs('mb51Wh')">เลือกทั้งหมด</button>
+          <button class="ms-action" onclick="clearMs('mb51Wh')">ล้าง</button></div>
+          <div class="ms-list" id="mb51WhList"></div>
+        </div>
+      </div>
+    </div>
     <div id="mb51Info" style="font-size:.8rem;color:var(--muted);margin-bottom:12px"></div>
     <!-- [v1.4] แยกตามงาน / สมดุลแบทช์ R -->
     <div id="mb51Sub" style="display:none">
@@ -3127,8 +3138,8 @@ let invPage=1, prPage=1;
 const PS=15;
 
 // ══ Multi-select state ════════════════════════════════════════
-const msAll = { wh: [], batch: [], s103: ['รอรับ','รับแล้ว','ยกเลิก'], s105: ['รอรับ','รับแล้ว','ยกเลิก'], mb51Batch: [] };
-let msState = { wh: new Set([...DEFAULT_WH]), batch: new Set(['N','']), s103: new Set(), s105: new Set(['รอรับ']), mb51Batch: new Set(['N','']) };
+const msAll = { wh: [], batch: [], s103: ['รอรับ','รับแล้ว','ยกเลิก'], s105: ['รอรับ','รับแล้ว','ยกเลิก'], mb51Batch: [], mb51Wh: [] };
+let msState = { wh: new Set([...DEFAULT_WH]), batch: new Set(['N','']), s103: new Set(), s105: new Set(['รอรับ']), mb51Batch: new Set(['N','']), mb51Wh: new Set([...DEFAULT_WH]) };
 
 // ══ Tab switching ═════════════════════════════════════════════
 // ── Tab group config ──────────────────────────────────────────
@@ -3934,13 +3945,14 @@ function renderMsList(key, q){
   list.innerHTML = items.map(v=>`
     <div class="ms-item">
       <input type="checkbox" id="ms-${key}-${_h(v||'__empty__')}" value="${_h(v)}" ${msState[key].has(v)?'checked':''} onchange="onMsChange('${key}','${_j(v)}',this.checked)">
-      <label for="ms-${key}-${_h(v||'__empty__')}">${v===''?'(ไม่มีแบทช์)':_h(v)}</label>
+      <label for="ms-${key}-${_h(v||'__empty__')}">${v===''?(key==='mb51Wh'?'(ไม่มีที่จัดเก็บ)':'(ไม่มีแบทช์)'):_h(v)}</label>
     </div>`).join('');
 }
 
 function onMsChange(key,val,checked){
   if(checked) msState[key].add(val); else msState[key].delete(val);
   updateMsBtn(key);
+  if(key==='mb51Wh'){ _mb51WhChanged(); return; } // [v1.9]
   if(key==='wh') invFilter.whs=msState.wh;
   else if(key==='batch') invFilter.batch=msState.batch;
   else if(key==='s103'){ prFilter.s103arr=msState.s103; prPage=1; renderPr(); return; }
@@ -3952,14 +3964,14 @@ function onMsChange(key,val,checked){
 function updateMsBtn(key){
   const btn=document.getElementById(key+'Btn');
   const n=msState[key].size;
-  const labels={wh:'ที่เก็บสินค้า',batch:'แบทช์',s103:'103',s105:'105',mb51Batch:'แบทช์ MB51'};
+  const labels={wh:'ที่เก็บสินค้า',batch:'แบทช์',s103:'103',s105:'105',mb51Batch:'แบทช์ MB51',mb51Wh:'ที่จัดเก็บ'};
   btn.innerHTML=n>0?`${labels[key]} <span class="ms-badge">${n}</span>`:labels[key];
   btn.classList.toggle('active',n>0);
 }
 
 function toggleMs(key){
   const drop=document.getElementById(key+'Drop');
-  ['wh','batch','s103','s105','mb51Batch'].forEach(k=>{ const d=document.getElementById(k+'Drop'); if(d&&k!==key) d.classList.remove('open'); });
+  ['wh','batch','s103','s105','mb51Batch','mb51Wh'].forEach(k=>{ const d=document.getElementById(k+'Drop'); if(d&&k!==key) d.classList.remove('open'); });
   drop.classList.toggle('open');
 }
 
@@ -3968,6 +3980,7 @@ function filterMsList(key,q){ renderMsList(key,q); }
 function selectAllMs(key){
   msAll[key].forEach(v=>msState[key].add(v));
   renderMsList(key,''); updateMsBtn(key);
+  if(key==='mb51Wh'){ _mb51WhChanged(); return; } // [v1.9]
   if(key==='wh') invFilter.whs=msState.wh;
   else if(key==='batch') invFilter.batch=msState.batch;
   else if(key==='s103'){ prFilter.s103arr=msState.s103; prPage=1; renderPr(); return; }
@@ -3980,6 +3993,7 @@ function selectAllMs(key){
 function clearMs(key){
   msState[key].clear();
   renderMsList(key,''); updateMsBtn(key);
+  if(key==='mb51Wh'){ _mb51WhChanged(); return; } // [v1.9]
   if(key==='wh') invFilter.whs=msState.wh;
   else if(key==='batch') invFilter.batch=msState.batch;
   else if(key==='s103'){ prFilter.s103arr=msState.s103; prPage=1; renderPr(); return; }
@@ -3991,7 +4005,7 @@ function clearMs(key){
 
 // close dropdowns when clicking outside
 document.addEventListener('click',e=>{
-  ['wh','batch','s103','s105','mb51Batch'].forEach(k=>{
+  ['wh','batch','s103','s105','mb51Batch','mb51Wh'].forEach(k=>{
     const wrap=document.getElementById(k+'Wrap');
     const drop=document.getElementById(k+'Drop');
     if(wrap&&drop&&!wrap.contains(e.target)) drop.classList.remove('open');
@@ -4014,6 +4028,10 @@ function buildInvFilters(){
   buildMsList('wh', whs);
   buildMsList('batch', batches);
   buildMsList('mb51Batch', batches); // ใช้ batch list เดียวกัน
+  const mw=new Set(DEFAULT_WH); // [v1.9] ทุกที่จัดเก็บที่พบใน MB52 และ MB51
+  invData.forEach(r=>Object.keys(r.whStock||{}).forEach(w=>mw.add(w)));
+  (mb51Result||[]).forEach(r=>Object.keys(r.loc||{}).forEach(w=>mw.add(w)));
+  buildMsList('mb51Wh', mw);
   // restore selected state in checkboxes
   renderMsList('wh',''); renderMsList('batch',''); renderMsList('mb51Batch','');
   updateMsBtn('wh'); updateMsBtn('batch'); updateMsBtn('mb51Batch');
@@ -4034,8 +4052,16 @@ function _invM51(r){return window.mb51MonthsMap&&window.mb51MonthsMap[r.code+'||
 // [v1.7] ใช้ได้ (เดือน) จากสต็อกในคลังที่เลือก ใช้ร่วมกันทั้งตาราง ตัวกรอง และการเรียง
 function _invMl(r){var m=_invM51(r);return m&&m.avg>0?Math.round((r.stock/m.avg)*10)/10:null;}
 
+// [v1.9] สถานะ MB51 จากคงคลังในที่จัดเก็บที่เลือกของหน้านี้
+function _invAlert(r,m){
+  var c=window._m51Ctx; if(!c) return 'normal';
+  var e=Object.entries(r.whStock||{}),q=e.length&&invFilter.whs.size>0?e.reduce(function(a,x){return a+(x[0]===''||invFilter.whs.has(x[0])?(parseFloat(x[1])||0):0);},0):(r.stock||0);
+  if((!m||m.syn)&&!(q>0)) return 'normal';
+  return _mb51Status(Object.assign({avgMonthlyUsage:0,netQty:0,daysSinceLastIssue:null,firstIn:null,spanMonths:c.span},m||{},{liveStock:q}),c.dem[r.code]||0,c.today,c.from);
+}
+
 function filteredInv(){
-  const _al={}; if(invFilter.mb51Alert) mb51Result.forEach(function(m){_al[m.code+'||'+m.batch]=m.alert;}); // [v1.7] สถานะแยกแบทช์
+  const _al={}; if(invFilter.mb51Alert) mb51Result.forEach(function(m){_al[m.code+'||'+m.batch]=m;}); // [v1.7] สถานะแยกแบทช์
   return invData.filter(r=>{
     const q=invFilter.text.toLowerCase();
     const textOk=!q||r.code.toLowerCase().includes(q)||(r.name&&r.name.toLowerCase().includes(q));
@@ -4043,7 +4069,7 @@ function filteredInv(){
     const groupOk=!invFilter.group||(groupMap[r.code]||'')=== invFilter.group;
     const _af=invFilter.mb51Alert;
     var alertOk=true;
-    if(_af&&window.mb51MonthsMap) alertOk=(_al[r.code+'||'+_mb51Batch(r.batch||'')]||'normal')===_af;
+    if(_af&&window.mb51MonthsMap) alertOk=_invAlert(r,_al[r.code+'||'+_mb51Batch(r.batch||'')])===_af;
     const batchOk=invFilter.batch.size===0||invFilter.batch.has(r.batch);
     // filter พัสดุขาดแคลน/เพียงพอ
     // ขาดแคลน = surplus < 0 (คงคลัง < ความต้องการ)
@@ -6779,7 +6805,7 @@ var MB51_PS=30;
 window.mb51MonthsMap={};
 
 // ══ [v1.4] MB51 ไฟล์ใหญ่ + กฎประเภทการเคลื่อนย้าย + แยกตามแบทช์ ═══════
-// mb51_hist3 บน cloud เก็บยอดรายวันต่อรหัส+แบทช์+ประเภทงาน (โหลดเฉพาะตอนอัปโหลด)
+// mb51_hist4 บน cloud เก็บยอดรายวันต่อรหัส+แบทช์+ที่จัดเก็บ+ประเภทงาน (โหลดเฉพาะตอนอัปโหลด)
 var MB51_DAY=86400000;
 var MB51_CAT=['ซ่อม/แก้ไฟ (261)','งบ C','งบ I','งบ P','อื่น ๆ (201/221)','โอนออก (351)','รับเข้า (101/105)','ส่งคืนเข้าคลัง (501 และ 262 แบทช์ R)'];
 var MB51_FIXED={261:0,201:4,221:4,101:6,105:6,501:7,262:10,202:14,222:14,102:16,106:16,502:17}; // +10 = รายการกลับ
@@ -6937,7 +6963,7 @@ async function _mb51Parse(file,onProgress){
 
 // รวมหลายไฟล์ในรอบเดียวกัน: แถวเหมือนกันที่อยู่คนละไฟล์ = รายการซ้ำ
 // แถวเหมือนกันภายในไฟล์เดียวถือเป็นคนละรายการจริง จึงไม่ตัด
-// hist.keys[รหัส||แบทช์] = {วัน*100+ประเภท : ปริมาณ}
+// hist.keys[รหัส||แบทช์||ที่จัดเก็บ] = {วัน*100+ประเภท : ปริมาณ}
 function _mb51MergeFiles(files){
   var hist={names:{},keys:{},ranges:files.map(function(f){return [f.min,f.max];})}, seen=new Map(), dup=0;
   var useDoc=files.every(function(f){return f.hasDoc;}), useSloc=files.every(function(f){return f.hasSloc;});
@@ -6951,7 +6977,7 @@ function _mb51MergeFiles(files){
         if(n<=(seen.get(k)||0)){dup++;return;}
       }
       if(r.name&&!hist.names[r.code])hist.names[r.code]=r.name;
-      var key=r.code+'||'+r.batch, d=hist.keys[key]||(hist.keys[key]={});
+      var key=r.code+'||'+r.batch+'||'+(useSloc?r.sloc:''), d=hist.keys[key]||(hist.keys[key]={});
       if(r.cat===null) return; // เก็บรหัสไว้ แต่ไม่นับยอด
       var x=r.day*100+r.cat; d[x]=(d[x]||0)+Math.abs(r.qty);
     });
@@ -6989,24 +7015,27 @@ function _mb51Compute(hist){
   var from=Math.min.apply(null,hist.ranges.map(function(r){return r[0];})),to=Math.max.apply(null,hist.ranges.map(function(r){return r[1];}));
   var span=Math.max(1,(to-from)/30.44), m12n=Math.min(12,span), today=Date.now(), result=[];
   var round=function(a){return a.map(function(x){return Math.round(x*1000)/1000;});};
-  Object.keys(hist.keys).forEach(function(key){
-    var i=key.indexOf('||'),code=key.slice(0,i),batch=key.slice(i+2),e=hist.keys[key];
+  var grp={}; Object.keys(hist.keys).forEach(function(key){var p=key.split('||'),k=p[0]+'||'+p[1];(grp[k]||(grp[k]={}))[p[2]||'']=hist.keys[key];}); // [v1.9]
+  Object.keys(grp).forEach(function(key){
+    var i=key.indexOf('||'),code=key.slice(0,i),batch=key.slice(i+2),loc={};
     var all=[0,0,0,0,0,0,0,0],y=[0,0,0,0,0,0,0,0],last=0,fin=null,mon={};
+    Object.keys(grp[key]).forEach(function(w){ var e=grp[key][w],la=[0,0,0,0,0,0,0,0],ly=[0,0,0,0,0,0,0,0],any=false;
     Object.keys(e).forEach(function(x){
       var q=e[x]; x=+x; var day=Math.floor(x/100),c=x%100,sg=c>=10?-1:1; c%=10;
-      all[c]+=sg*q; if(span<12||day>to-365)y[c]+=sg*q;
+      all[c]+=sg*q; la[c]+=sg*q; any=true; if(span<12||day>to-365){y[c]+=sg*q;ly[c]+=sg*q;}
       if(c<=5&&sg>0&&day>last)last=day;
       if(c>5&&sg>0&&(fin===null||day<fin))fin=day;
       if(c<=5&&sg>0&&(span<12||day>to-365)){var dt=new Date(day*MB51_DAY);mon[dt.getUTCFullYear()*12+dt.getUTCMonth()]=1;}
     });
+    if(any)loc[w]=[round(la),round(ly)]; });
     var net=_mb51Out(all),n12=_mb51Out(y);
     result.push({code:code,name:hist.names[code]||nameMap[code]||'',batch:batch,liveStock:0,liveValue:0,warehouses:'',
       avgMonthlyUsage:Math.max(0,Math.round(net/span*100)/100),avg12:Math.max(0,Math.round(n12/m12n*100)/100),
       lastIssueDate:last?new Date(last*MB51_DAY):null,daysSinceLastIssue:last?Math.floor((today-last*MB51_DAY)/MB51_DAY):null,
-      totalIssueQty:Math.max(0,Math.round(net)),netQty:Math.round(net),totalIssueVal:0,mAll:round(all),m12:round(y),firstIn:fin,mon12:Object.keys(mon).length,alert:'normal',spanMonths:span});
+      totalIssueQty:Math.max(0,Math.round(net)),netQty:Math.round(net),totalIssueVal:0,mAll:round(all),m12:round(y),loc:loc,firstIn:fin,mon12:Object.keys(mon).length,alert:'normal',spanMonths:span});
   });
   window._mb51SpanMonths=span;
-  window._mb51Meta={from:from,to:to,span:span,gaps:_mb51Gaps(hist.ranges),v:15};
+  window._mb51Meta={from:from,to:to,span:span,gaps:_mb51Gaps(hist.ranges),v:16};
   return result;
 }
 
@@ -7029,7 +7058,7 @@ function _mb51BuildMaps(){
 
 // ── cloud: เขียนลงชุดสำรอง (a/b) ก่อน แล้วค่อยสลับ ถ้าเน็ตหลุดกลางทาง ชุดเดิมยังใช้ได้ ──
 async function _mb51SaveHist(hist){
-  var old=await window.fbLoad('mb51_hist3_meta');
+  var old=await window.fbLoad('mb51_hist4_meta');
   var slot=old&&old.slot==='a'?'b':'a', id=String(Date.now()), parts=[], cur={}, size=0;
   Object.keys(hist.keys).forEach(function(k){
     var flat=[],d=hist.keys[k];
@@ -7038,19 +7067,19 @@ async function _mb51SaveHist(hist){
     if(size>1500000){parts.push(cur);cur={};size=0;}
   });
   parts.push(cur);
-  for(var i=0;i<parts.length;i++) if(await window.fbSave('mb51_hist3_'+slot+'_'+i,{id:id,k:parts[i]})!==true) return false;
-  return await window.fbSave('mb51_hist3_meta',{id:id,slot:slot,parts:parts.length,ranges:hist.ranges,names:hist.names})===true;
+  for(var i=0;i<parts.length;i++) if(await window.fbSave('mb51_hist4_'+slot+'_'+i,{id:id,k:parts[i]})!==true) return false;
+  return await window.fbSave('mb51_hist4_meta',{id:id,slot:slot,parts:parts.length,ranges:hist.ranges,names:hist.names})===true;
 }
 async function _mb51LoadHist(){
   if(!window.fbLoad) return null;
-  var m=await window.fbLoad('mb51_hist3_meta');
+  var m=await window.fbLoad('mb51_hist4_meta');
   if(!m){
-    if(window._mb51Meta&&window._mb51Meta.v>=15) throw new Error('โหลดประวัติ MB51 เดิมไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่');
+    if(window._mb51Meta&&window._mb51Meta.v>=16) throw new Error('โหลดประวัติ MB51 เดิมไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่');
     return null;
   }
   var hist={names:m.names||{},keys:{},ranges:m.ranges};
   for(var i=0;i<m.parts;i++){
-    var p=await window.fbLoad('mb51_hist3_'+m.slot+'_'+i);
+    var p=await window.fbLoad('mb51_hist4_'+m.slot+'_'+i);
     if(!p||p.id!==m.id) throw new Error('ประวัติ MB51 เดิมบน cloud โหลดได้ไม่ครบ ลองใหม่อีกครั้ง');
     Object.keys(p.k).forEach(function(k){
       var a=p.k[k],d=hist.keys[k]={};
@@ -7118,7 +7147,7 @@ function _mb51Confirm(files,add,base,merged,baseErr){
   if(!sum('other')) warns.push('ไฟล์มีเฉพาะรายการเบิก จะแยกของใหม่ที่เพิ่งรับเข้าออกจาก Dead Stock ไม่ได้');
   _mb51Gaps((merged||add).ranges).forEach(function(g){warns.push('ไม่มีข้อมูลช่วง '+_mb51DayStr(g[0])+' – '+_mb51DayStr(g[1])+(merged?' (นับรวมข้อมูลเดิมแล้ว)':'')+' ค่าเฉลี่ยจะต่ำกว่าจริง');});
   if(merged&&merged.replaced>20&&merged.added<merged.replaced*0.5) warns.push('ไฟล์ใหม่มีรายการน้อยกว่าข้อมูลเดิมในช่วงวันที่เดียวกันมาก ตรวจว่าไฟล์ไม่ได้กรองไว้ก่อนเลือกรวม');
-  if(!base&&!baseErr&&mb51Result.length) warns.push('ข้อมูล MB51 เดิมอัปก่อน v1.5 รวมต่อไม่ได้ ไฟล์ชุดนี้จะแทนข้อมูลเดิมทั้งหมด');
+  if(!base&&!baseErr&&mb51Result.length) warns.push('ข้อมูล MB51 เดิมอัปก่อน v1.9 รวมต่อไม่ได้ ไฟล์ชุดนี้จะแทนข้อมูลเดิมทั้งหมด');
   var td='padding:5px 8px;border-bottom:1px solid var(--border)';
   var html='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.85rem"><tr><th style="'+td+';text-align:left">ไฟล์</th><th style="'+td+';text-align:right">แถว</th><th style="'+td+';text-align:left">ช่วงวันที่</th></tr>'
     +files.map(function(f){return '<tr><td style="'+td+'">'+_h(f.name)+'</td><td style="'+td+';text-align:right">'+n(f.rows.length)+'</td><td style="'+td+';white-space:nowrap">'+_mb51DayStr(f.min)+' – '+_mb51DayStr(f.max)+'</td></tr>';}).join('')+'</table></div>'
@@ -7176,6 +7205,26 @@ function _mb51Status(r,demand,today,from){ // today, from = เลขวัน
   if(isNew) return 'new';
   return idle>730?'dead':idle>365?'slow':'normal';
 }
+// [v1.9] ตัวกรองที่จัดเก็บของหน้าเคลื่อนไหวพัสดุ ใช้ร่วมกันทั้ง 3 มุมมอง (ไม่เลือกเลย = ทุกที่จัดเก็บ)
+function _m51AllWh(){var w=msState.mb51Wh;return w.size===0||(msAll.mb51Wh.length>DEFAULT_WH.size&&msAll.mb51Wh.every(function(x){return w.has(x);}));}
+function _mb51Wh45(){msState.mb51Wh=new Set([...DEFAULT_WH]);renderMsList('mb51Wh','');updateMsBtn('mb51Wh');_mb51WhChanged();}
+function _mb51WhChanged(){mb51Page=1;m2Page=1;_refreshMb51Status();renderMb51();}
+function _m51WhText(){
+  if(_m51AllWh()) return 'ทุกที่จัดเก็บ';
+  var w=msState.mb51Wh; if(w.size===DEFAULT_WH.size&&[...w].every(function(x){return DEFAULT_WH.has(x);})) return '45 ที่จัดเก็บที่แผนกคลังพัสดุรับผิดชอบ';
+  return w.size+' ที่จัดเก็บที่เลือก';
+}
+function _m51Stock(d,field){ // field: whStock หรือ whValue
+  var tot=(field==='whStock'?d.stock:d.value)||0,o=d[field]; if(_m51AllWh()) return tot;
+  if(!o||!Object.keys(o).length) return msState.mb51Wh.has('')?tot:0;
+  var t=0; Object.keys(o).forEach(function(w){if(msState.mb51Wh.has(w))t+=parseFloat(o[w])||0;}); return Math.round(t*1000)/1000;
+}
+function _m51Mv(r,k){ // ยอดเคลื่อนไหวตามที่จัดเก็บที่เลือก k: mAll หรือ m12
+  if(_m51AllWh()) return r[k];
+  var t=[0,0,0,0,0,0,0,0],n=k==='mAll'?0:1,l=r.loc||{};
+  Object.keys(l).forEach(function(w){if(msState.mb51Wh.has(w))l[w][n].forEach(function(x,i){t[i]+=x;});});
+  return t.map(function(x){return Math.round(x*1000)/1000;});
+}
 function _refreshMb51Status(){
   if(!mb51Result.length) return;
   mb51Result=mb51Result.filter(function(r){return !r.syn;});
@@ -7184,23 +7233,24 @@ function _refreshMb51Status(){
   var today=Math.floor(Date.now()/MB51_DAY), from=window._mb51Meta?window._mb51Meta.from:Math.round(today-span*30.44);
   invData.forEach(function(d){ inv[d.code+'||'+(d.batch||'')]=d; });
   zmbResult.forEach(function(z){ dem[z.code]=z.demand||0; });
+  window._m51Ctx={today:today,from:from,dem:dem,span:span};
   mb51Result.forEach(function(r){has[r.code+'||'+r.batch]=1;});
   // มีของใน MB52 แต่ไม่มีรายการใน MB51 เลย = ไม่เคลื่อนไหวตลอดช่วงข้อมูล (แสดงผลเท่านั้น ไม่บันทึกขึ้น cloud)
   invData.forEach(function(d){
-    var b=_mb51Batch(d.batch||''),k=d.code+'||'+b; if(!(d.stock>0)||has[k]) return; has[k]=1;
+    var b=_mb51Batch(d.batch||''),k=d.code+'||'+b; if(!(_m51Stock(d,'whStock')>0)||has[k]) return; has[k]=1;
     mb51Result.push({syn:true,code:d.code,name:d.name||nameMap[d.code]||'',batch:b,avgMonthlyUsage:0,avg12:0,netQty:0,totalIssueQty:0,totalIssueVal:0,
-      lastIssueDate:null,daysSinceLastIssue:null,mAll:[0,0,0,0,0,0,0,0],m12:[0,0,0,0,0,0,0,0],firstIn:null,mon12:0,alert:'normal',spanMonths:span});
+      lastIssueDate:null,daysSinceLastIssue:null,mAll:[0,0,0,0,0,0,0,0],m12:[0,0,0,0,0,0,0,0],loc:{},firstIn:null,mon12:0,alert:'normal',spanMonths:span});
   });
   mb51Result.forEach(function(r){
     var d=inv[r.code+'||'+r.batch];
-    r.liveStock=d?(d.stock||0):0; r.liveValue=d?(d.value||0):0; r.warehouses=d?(d.warehouses||''):'';
+    r.liveStock=d?_m51Stock(d,'whStock'):0; r.liveValue=d?_m51Stock(d,'whValue'):0; r.warehouses=d?(d.warehouses||''):'';
     r.alert=_mb51Status(r,dem[r.code]||0,today,from);
   });
 }
 
 // [v1.3] เก็บผลสรุปต่อรหัส คืนค่า true เมื่อบันทึกได้จริง
 function saveMb51Cloud(){
-  var saveData=mb51Result.filter(function(r){return !r.syn;}).map(function(r){return {code:r.code,batch:r.batch||'',name:r.name,avgMonthlyUsage:r.avgMonthlyUsage,avg12:r.avg12,netQty:r.netQty,mAll:r.mAll,m12:r.m12,firstIn:r.firstIn===undefined?null:r.firstIn,mon12:r.mon12===undefined?null:r.mon12,daysSinceLastIssue:r.daysSinceLastIssue,lastIssueDate:r.lastIssueDate?r.lastIssueDate.toISOString():null,alert:r.alert,totalIssueQty:r.totalIssueQty,totalIssueVal:r.totalIssueVal,spanMonths:r.spanMonths};});
+  var saveData=mb51Result.filter(function(r){return !r.syn;}).map(function(r){return {code:r.code,batch:r.batch||'',name:r.name,avgMonthlyUsage:r.avgMonthlyUsage,avg12:r.avg12,netQty:r.netQty,mAll:r.mAll,m12:r.m12,loc:r.loc||null,firstIn:r.firstIn===undefined?null:r.firstIn,mon12:r.mon12===undefined?null:r.mon12,daysSinceLastIssue:r.daysSinceLastIssue,lastIssueDate:r.lastIssueDate?r.lastIssueDate.toISOString():null,alert:r.alert,totalIssueQty:r.totalIssueQty,totalIssueVal:r.totalIssueVal,spanMonths:r.spanMonths};});
   if(saveData.length) saveData[0].meta=window._mb51Meta;
   return window.fbSave('mb51',saveData);
 }
@@ -7217,7 +7267,7 @@ function filteredMb51(){
   var af=document.getElementById('mb51AlertFilter')&&document.getElementById('mb51AlertFilter').value||'';
   var mf=document.getElementById('mb51MonthsFilter')&&document.getElementById('mb51MonthsFilter').value||'';
   var sf=document.getElementById('mb51StockFilter')&&document.getElementById('mb51StockFilter').value||'';
-  var totalVal=_calcTotalMb52Value();
+  var totalVal=_m51AllWh()?_calcTotalMb52Value():(invData.reduce(function(a,d){return a+_m51Stock(d,'whValue');},0)||1); // [v1.9]
   var res=[];
   for(var i=0;i<mb51Result.length;i++){
     var r=mb51Result[i];
@@ -7258,7 +7308,7 @@ var mb51View='main', m2Page=1, m2Sort={work:{col:'out',dir:-1},r:{col:'stock',di
 var M2_ST={over:['🔴 เกินจำเป็น','var(--accent2)'],grow:['🟡 เริ่มสะสม','var(--accent3)'],ok:['🟢 สมดุล','var(--teal)'],none:['ไม่มีของค้าง','var(--muted)']};
 var M2_COLS={
   work:[['code','รหัสวัสดุ'],['name','ชื่อวัสดุ'],['stock','คงคลัง'],['c0','ซ่อม/แก้ไฟ (261)'],['c1','งบ C'],['c2','งบ I'],['c3','งบ P'],['c4','อื่น ๆ (201/221)'],['c5','โอนออก (351)'],['out','ออกรวม'],['c6','รับเข้า (101/105)'],['c7','ส่งคืน (501, R 262)'],['other','คงเหลืออีกแบทช์']],
-  r:[['code','รหัสวัสดุ'],['name','ชื่อวัสดุ'],['stock','R คงเหลือ'],['places','ที่จัดเก็บ (แห่ง)'],['in12','ส่งคืน 12 เดือน (501+262)'],['out12','เบิก R 12 เดือน'],['rate','เบิก/ส่งคืน (%)'],['cum','สะสมทั้งช่วง (คืน − เบิก)'],['months','ใช้หมดใน (เดือน)'],['fit','ซ่อม+P+I 12 เดือน'],['cc','งบ C 12 เดือน'],['nUse','N ใช้ซ่อม+P+I 12 เดือน'],['st','สถานะ']]
+  r:[['code','รหัสวัสดุ'],['name','ชื่อวัสดุ'],['stock','R คงเหลือ'],['places','ที่จัดเก็บ (แห่ง)'],['in12','ส่งคืน 12 เดือน (501+262)'],['out12','เบิก R 12 เดือน'],['rate','เบิก/ส่งคืน (%)'],['cum','สะสมทั้งช่วง (คืน − เบิก)'],['months','ใช้หมดใน (เดือน)'],['fit','ซ่อม+P+I 12 เดือน'],['cc','งบ C 12 เดือน'],['nUse','N ที่ใช้กับงานซ่อม/P/I (อาจใช้ R แทนได้)'],['st','สถานะ']]
 };
 function switchMb51View(v){
   mb51View=v; m2Page=1;
@@ -7276,23 +7326,28 @@ function _m2Work(){
   var b=document.getElementById('m2Batch').value, k=document.getElementById('m2Period').value, by={};
   mb51Result.forEach(function(r){by[r.code+'|'+r.batch]=r;});
   return mb51Result.filter(function(r){return r.batch===b;}).map(function(r){
-    var m=r[k], o=by[r.code+'|'+(b==='N'?'R':'N')], x={code:r.code,name:r.name,stock:r.liveStock,out:_m2Neat(_mb51Out(m)),other:o?o.liveStock:0};
+    var m=_m51Mv(r,k), o=by[r.code+'|'+(b==='N'?'R':'N')], x={code:r.code,name:r.name,stock:r.liveStock,out:_m2Neat(_mb51Out(m)),other:o?o.liveStock:0};
     for(var i=0;i<8;i++)x['c'+i]=m[i];
     return x;
   });
 }
 // R เกินจำเป็น = มีของ และ (ไม่มีเบิกใน 12 เดือน หรือของที่เหลือใช้ได้เกิน 12 เดือน)
 function _m2R(){
-  var N={}, mon=Math.min(12,window._mb51Meta?window._mb51Meta.span:12), wh={};
+  var N={}, mon=Math.min(12,window._mb51Meta?window._mb51Meta.span:12), wh={}, all=_m51AllWh();
   mb51Result.forEach(function(r){if(r.batch==='N')N[r.code]=r;});
-  invData.forEach(function(d){if(d.batch==='R')wh[d.code]=Object.keys(d.whStock||{}).filter(function(w){return d.whStock[w]>0;}).length;});
-  return mb51Result.filter(function(r){return r.batch==='R';}).map(function(r){
-    var y=r.m12,a=r.mAll,out=_m2Neat(_mb51Out(y)),inn=y[7],months=out>0?Math.round(r.liveStock/(out/mon)*10)/10:null,n=N[r.code];
-    var st=r.liveStock<=0?'none':(out<=0||months>12)?'over':inn>out?'grow':'ok';
-    return {code:r.code,name:r.name,stock:r.liveStock,value:r.liveValue,places:wh[r.code]||0,in12:inn,out12:out,rate:inn>0?Math.round(out/inn*100):null,
-      cum:_m2Neat(a[7]-_mb51Out(a)),months:r.liveStock>0?months:null,fit:_m2Neat(y[0]+y[2]+y[3]),cc:y[1],nUse:n?_m2Neat(n.m12[0]+n.m12[2]+n.m12[3]):0,st:st};
+  invData.forEach(function(d){if(d.batch==='R')wh[d.code]=Object.keys(d.whStock||{}).filter(function(w){return d.whStock[w]>0&&(all||msState.mb51Wh.has(w));}).length;});
+  var out=[];
+  mb51Result.forEach(function(r){
+    if(r.batch!=='R') return;
+    var y=_m51Mv(r,'m12'),a=_m51Mv(r,'mAll'); if(!(r.liveStock>0)&&a.every(function(x){return x===0;})) return;
+    var o=_m2Neat(_mb51Out(y)),inn=y[7],months=o>0?Math.round(r.liveStock/(o/mon)*10)/10:null,n=N[r.code]?_m51Mv(N[r.code],'m12'):null;
+    var st=r.liveStock<=0?'none':(o<=0||months>12)?'over':inn>o?'grow':'ok';
+    out.push({code:r.code,name:r.name,stock:r.liveStock,value:r.liveValue,places:wh[r.code]||0,in12:inn,out12:o,rate:inn>0?Math.round(o/inn*100):null,
+      cum:_m2Neat(a[7]-_mb51Out(a)),months:r.liveStock>0?months:null,fit:_m2Neat(y[0]+y[2]+y[3]),cc:y[1],nUse:n?_m2Neat(n[0]+n[2]+n[3]):0,st:st});
   });
+  return out;
 }
+function _m2Old(){return !mb51Result.length||!mb51Result[0].m12||(!_m51AllWh()&&!mb51Result[0].loc);} // ข้อมูลที่อัปก่อน v1.9 ไม่แยกที่จัดเก็บ
 function _m2Filtered(all){
   var q=document.getElementById('m2Search').value.trim().toLowerCase(), s=m2Sort[mb51View];
   var wf=document.getElementById('m2WorkF').value, rf=document.getElementById('m2RF').value;
@@ -7315,9 +7370,9 @@ function renderMb51Sub(){
     return '<th data-m2="'+c[0]+'" style="cursor:pointer">'+l+' <span class="si">'+(s.col===c[0]?(s.dir===1?'↑':'↓'):'↕')+'</span></th>';}).join('')+'</tr>';
   document.querySelectorAll('[data-m2]').forEach(function(th){th.onclick=function(){if(s.col===th.dataset.m2)s.dir*=-1;else{s.col=th.dataset.m2;s.dir=s.col==='code'||s.col==='name'||s.col==='st'?1:-1;}m2Page=1;renderMb51Sub();};});
   var body=document.getElementById('m2Body');
-  if(!mb51Result.length||!mb51Result[0].m12){
+  if(_m2Old()){
     stats.innerHTML='';note.textContent='';document.getElementById('m2Count').textContent='';document.getElementById('m2Pi').textContent='';document.getElementById('m2Pbtns').innerHTML='';
-    body.innerHTML='<tr><td colspan="13" style="text-align:center;padding:24px;color:var(--muted)">ต้องอัปโหลด MB51 ใหม่ด้วย v1.5 ก่อน จึงจะแยกตามงานและแบทช์ได้</td></tr>'; return;
+    body.innerHTML='<tr><td colspan="13" style="text-align:center;padding:24px;color:var(--muted)">ต้องอัปโหลด MB51 ใหม่ก่อน จึงจะแยกตามงานและที่จัดเก็บได้</td></tr>'; return;
   }
   var all=isR?_m2R():_m2Work(), cnt=function(f){return all.filter(f).length;}, fm=function(x){return x===null?'–':x.toLocaleString(undefined,{maximumFractionDigits:3});};
   var card=function(c,l,v,t){return '<div class="sc '+c+'"><div class="sc-label">'+l+'</div><div class="sc-val">'+v.toLocaleString()+'</div><div style="font-size:.78rem;color:var(--muted);margin-top:6px">'+t+'</div></div>';};
@@ -7327,14 +7382,14 @@ function renderMb51Sub(){
       +card('y','ไม่มีการเบิก R ใน 12 เดือน',over.filter(function(x){return x.out12<=0;}).length,'รหัส (นับรวมในเกินจำเป็น)')
       +card('p','เบิก R ไปใช้งบ C',cnt(function(x){return x.cc>0;}),'รหัส ใน 12 เดือน')
       +card('b','เกินจำเป็น แต่ N ยังถูกใช้ซ่อม/P/I',over.filter(function(x){return x.nUse>0;}).length,'รหัสที่อาจเบิก R แทน N ได้');
-    note.textContent='เกินจำเป็น = มี R คงเหลือ และไม่มีการเบิก R ใน 12 เดือน หรือใช้หมดช้ากว่า 12 เดือน · เริ่มสะสม = ยังไม่เกินเกณฑ์ แต่ 12 เดือนล่าสุดส่งคืนมากกว่าเบิก · เบิก R นับทุกงานรวมโอนออก และหักรายการกลับ 282/352 แล้ว · 262 แบทช์ R (ส่วนใหญ่เป็นมิเตอร์ถอดคืน) นับเป็นส่งคืน · MB51/MB52 ไม่มีขนาดพื้นที่ จึงบอกได้แค่จำนวนที่จัดเก็บที่มีของ';
+    note.textContent='นับ'+(_m51AllWh()?'':'เฉพาะ ')+_m51WhText()+' ทั้งคงเหลือ ส่งคืน และเบิก · เกินจำเป็น = มี R คงเหลือ และไม่มีการเบิก R ใน 12 เดือน หรือใช้หมดช้ากว่า 12 เดือน · เริ่มสะสม = ยังไม่เกินเกณฑ์ แต่ 12 เดือนล่าสุดส่งคืนมากกว่าเบิก · เบิก R นับทุกงานรวมโอนออก และหักรายการกลับ 282/352 แล้ว · 262 แบทช์ R (ส่วนใหญ่เป็นมิเตอร์ถอดคืน) นับเป็นส่งคืน · MB51/MB52 ไม่มีขนาดพื้นที่ จึงบอกได้แค่จำนวนที่จัดเก็บที่มีของ';
   } else {
     var pt=document.getElementById('m2Period').value==='m12'?'ใน 12 เดือน':'ทั้งช่วงข้อมูล';
     stats.innerHTML=card('g','แบทช์ '+batch+' ใช้กับงบ C',cnt(function(x){return x.c1>0;}),'รหัส '+pt)
       +card('b','ใช้กับซ่อม/แก้ไฟ',cnt(function(x){return x.c0>0;}),'รหัส '+pt)
       +card('p','ใช้กับงบ I หรือ P',cnt(function(x){return x.c2>0||x.c3>0;}),'รหัส '+pt)
       +(batch==='N'?card('y','ใช้ N ซ่อม/P/I ทั้งที่มี R',cnt(function(x){return x.other>0&&(x.c0+x.c2+x.c3)>0;}),'รหัส '+pt+' (R คงเหลือวันนี้)'):card('teal','โอนออก (351)',cnt(function(x){return x.c5>0;}),'รหัส '+pt));
-    note.textContent='ปริมาณสุทธิหลังหักรายการกลับ หน่วยตามรหัสนั้น · 281 แยกงบจากอักษรแรกของ WBS · 351 นับเฉพาะแถวที่มี SLoc';
+    note.textContent='นับ'+(_m51AllWh()?'':'เฉพาะ ')+_m51WhText()+' · ปริมาณสุทธิหลังหักรายการกลับ หน่วยตามรหัสนั้น · 281 แยกงบจากอักษรแรกของ WBS · 351 นับเฉพาะแถวที่มี SLoc';
   }
   var rows=_m2Filtered(all),pages=Math.max(1,Math.ceil(rows.length/M2_PS)); if(m2Page>pages)m2Page=pages;
   document.getElementById('m2Count').textContent=rows.length.toLocaleString()+' รายการ';
@@ -7352,7 +7407,7 @@ function renderMb51Sub(){
   renderPag('m2Pi','m2Pbtns',m2Page,pages,rows.length,function(p){m2Page=p;renderMb51Sub();});
 }
 function exportMb51SubCSV(){
-  if(!mb51Result.length||!mb51Result[0].m12){showToast('ยังไม่มีข้อมูลให้ส่งออก',true);return;}
+  if(_m2Old()){showToast('ยังไม่มีข้อมูลให้ส่งออก',true);return;}
   var isR=mb51View==='r',cols=M2_COLS[mb51View],b=document.getElementById('m2Batch').value;
   var hd=cols.map(function(c){return c[0]==='other'?(b==='N'?'R คงเหลือ':'N คงเหลือ'):c[1];});
   dlCSV([hd].concat(_m2Filtered(isR?_m2R():_m2Work()).map(function(x){return cols.map(function(c){var v=x[c[0]];return c[0]==='st'?M2_ST[v][0]:v===null?'':String(v);});})),
@@ -7432,7 +7487,7 @@ function renderMb51(){
     '<div style="flex:1;min-width:0">'+
       '<div style="font-size:.7rem;color:var(--muted);margin-bottom:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase">สัดส่วนมูลค่าพัสดุตามสถานะ — แบทช์ '+(_h([...msState.mb51Batch].filter(Boolean).join(', '))||'ทั้งหมด')+' — มูลค่ารวม ฿'+fmtVal(totalVal)+'</div>'+
       '<div style="display:flex;gap:8px;flex-wrap:wrap">'+legend+'</div>'+
-      '<div style="font-size:.75rem;color:var(--muted);margin-top:10px;line-height:1.7">Over stock = เบิกใน 12 เดือน แต่ของพอใช้เกิน 12 เดือน · Slow Moving = ไม่เบิก 12-24 เดือน หรือใช้เป็นช่วง ๆ (เบิกไม่เกิน 4 เดือนใน 12 เดือน และของพอใช้ 12-36 เดือน) · Dead Stock = ไม่เบิกเกิน 24 เดือน · ของใหม่ = ยังไม่เคยเบิก และรับเข้าไม่ถึง 12 เดือน · รหัสที่ไม่เบิกแต่มีความต้องการใน ZMB25 = ปกติ</div>'+
+      '<div style="font-size:.75rem;color:var(--muted);margin-top:10px;line-height:1.7">คงคลังและมูลค่านับ'+(_m51AllWh()?'':'เฉพาะ ')+_m51WhText()+' · ยอดเบิกเฉลี่ย เบิกล่าสุด และสถานะ ดูการเบิกจากทุกที่จัดเก็บ เพราะของที่ส่งต่อไปเบิกที่อื่นยังใช้งานอยู่<br>Over stock = เบิกใน 12 เดือน แต่ของพอใช้เกิน 12 เดือน · Slow Moving = ไม่เบิก 12-24 เดือน หรือใช้เป็นช่วง ๆ (เบิกไม่เกิน 4 เดือนใน 12 เดือน และของพอใช้ 12-36 เดือน) · Dead Stock = ไม่เบิกเกิน 24 เดือน · ของใหม่ = ยังไม่เคยเบิก และรับเข้าไม่ถึง 12 เดือน · รหัสที่ไม่เบิกแต่มีความต้องการใน ZMB25 = ปกติ</div>'+
     '</div>'+
   '</div>';
   var cc=document.getElementById('mb51Count');if(cc)cc.textContent=total.toLocaleString()+' รายการ';
@@ -7503,7 +7558,7 @@ window.loadMb51Cloud=async function(){
       var ck=r.code+'||'+bk;
       codeMap[ck]={code:r.code,batch:bk,name:r.name||'',avg:r.avgMonthlyUsage,
         totalIssueQty:totalQty>0?totalQty:estQty,
-        totalIssueVal:r.totalIssueVal||0,avg12:r.avg12,netQty:r.netQty,mAll:r.mAll,m12:r.m12,firstIn:r.firstIn,mon12:r.mon12, // [v1.4]
+        totalIssueVal:r.totalIssueVal||0,avg12:r.avg12,netQty:r.netQty,mAll:r.mAll,m12:r.m12,loc:r.loc||null,firstIn:r.firstIn,mon12:r.mon12, // [v1.4]
         lastIssueTime:r.lastIssueDate?new Date(r.lastIssueDate).getTime():0};
     }
     // join กับ invData ตาม code+batch
@@ -7525,7 +7580,7 @@ window.loadMb51Cloud=async function(){
       result.push({code:c.code,name:c.name||nameMap[c.code]||'',batch:c.batch,
         liveStock:invR2.stock,liveValue:invR2.value,warehouses:invR2.warehouses,
         avgMonthlyUsage:avg,lastIssueDate:lastDate,daysSinceLastIssue:days,
-        totalIssueQty:Math.round(c.totalIssueQty),totalIssueVal:c.totalIssueVal,avg12:c.avg12,netQty:c.netQty,mAll:c.mAll,m12:c.m12,firstIn:c.firstIn,mon12:c.mon12,
+        totalIssueQty:Math.round(c.totalIssueQty),totalIssueVal:c.totalIssueVal,avg12:c.avg12,netQty:c.netQty,mAll:c.mAll,m12:c.m12,loc:c.loc,firstIn:c.firstIn,mon12:c.mon12,
         alert:'normal',spanMonths:spanMonths});
     }
     mb51Result=result;
