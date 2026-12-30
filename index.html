@@ -4028,19 +4028,22 @@ function buildInvFilters(){
   gf.value=cg;
 }
 
+// [v1.6] ยอดเบิกเฉลี่ยของแบทช์เดียวกับแถวสต็อก (N ใช้ N, R ใช้ R)
+function _invM51(r){return window.mb51MonthsMap&&window.mb51MonthsMap[r.code+'||'+_mb51Batch(r.batch||'')];}
+
+// [v1.7] ใช้ได้ (เดือน) จากสต็อกในคลังที่เลือก ใช้ร่วมกันทั้งตาราง ตัวกรอง และการเรียง
+function _invMl(r){var m=_invM51(r);return m&&m.avg>0?Math.round((r.stock/m.avg)*10)/10:null;}
+
 function filteredInv(){
+  const _al={}; if(invFilter.mb51Alert) mb51Result.forEach(function(m){_al[m.code+'||'+m.batch]=m.alert;}); // [v1.7] สถานะแยกแบทช์
   return invData.filter(r=>{
     const q=invFilter.text.toLowerCase();
     const textOk=!q||r.code.toLowerCase().includes(q)||(r.name&&r.name.toLowerCase().includes(q));
     const unitOk=!invFilter.unit||r.unit===invFilter.unit;
     const groupOk=!invFilter.group||(groupMap[r.code]||'')=== invFilter.group;
-    const _m51=window.mb51MonthsMap&&window.mb51MonthsMap[r.code];
-    const _ml=_m51&&_m51.avg>0?Math.round((r.stock/_m51.avg)*10)/10:null;
-    const mlF=invFilter.monthsLeft;
-    const mlOk=!mlF||(_ml!==null&&_ml<parseFloat(mlF));
     const _af=invFilter.mb51Alert;
     var alertOk=true;
-    if(_af&&window.mb51MonthsMap){var _fr=null;for(var _i=0;_i<mb51Result.length;_i++){if(mb51Result[_i].code===r.code){_fr=mb51Result[_i];break;}}alertOk=_fr?_fr.alert===_af:(_af==='normal');}
+    if(_af&&window.mb51MonthsMap) alertOk=(_al[r.code+'||'+_mb51Batch(r.batch||'')]||'normal')===_af;
     const batchOk=invFilter.batch.size===0||invFilter.batch.has(r.batch);
     // filter พัสดุขาดแคลน/เพียงพอ
     // ขาดแคลน = surplus < 0 (คงคลัง < ความต้องการ)
@@ -4059,11 +4062,11 @@ function filteredInv(){
     // filter เฉลี่ยใช้/เดือน
     var noMb51Ok=true;
     if(invFilter.noMb51){
-      var _m51avg=window.mb51MonthsMap&&window.mb51MonthsMap[r.code]?window.mb51MonthsMap[r.code].avg:0;
+      var _m51avg=(_invM51(r)||{avg:0}).avg;
       if(invFilter.noMb51==='gt1') noMb51Ok=_m51avg>1;
       else if(invFilter.noMb51==='lt1') noMb51Ok=_m51avg>0&&_m51avg<=1;
     }
-    if(!textOk||!unitOk||!batchOk||!groupOk||!mlOk||!alertOk||!shortageOk||!noMb51Ok) return false;
+    if(!textOk||!unitOk||!batchOk||!groupOk||!alertOk||!shortageOk||!noMb51Ok) return false;
     // ถ้า search ตรง code แบบ exact → bypass warehouse filter
     const codeExact = q && r.code.toLowerCase()===q;
     if(!codeExact && invFilter.shortage!=='shortage' && invFilter.whs.size>0 && r.warehouses){ // [v1.1] ขาดแคลน: ต้องเห็นรหัสที่ไม่มีของในคลังที่เลือกด้วย
@@ -4083,7 +4086,15 @@ function filteredInv(){
               surplus:Math.round((s-(r.demand||0))*1000)/1000};
     }
     return {...r, totalStock: r.stock};
+  }).filter(r=>{ // [v1.7] กรองหลังคิดสต็อกเฉพาะคลังที่เลือก ให้ตรงกับตัวเลขในตาราง
+    if(!invFilter.monthsLeft) return true;
+    const ml=_invMl(r); return ml!==null&&ml<parseFloat(invFilter.monthsLeft);
   }).sort((a,b)=>{
+    if(invSort.col==='monthsLeft'){ // [v1.7] ไม่มียอดเบิก (–) อยู่ท้ายเสมอ
+      const x=_invMl(a),y=_invMl(b);
+      if(x===null||y===null) return x===y?0:x===null?1:-1;
+      return (x-y)*invSort.dir;
+    }
     let va=a[invSort.col]??'',vb=b[invSort.col]??'';
     if(invSort.col==='me2nQty'){va=window.me2nSumMap&&window.me2nSumMap[a.code]||0;vb=window.me2nSumMap&&window.me2nSumMap[b.code]||0;}
     if(invSort.col==='totalProcure'){va=(a.pendingNoPO||0)+(a.pending103||0)+(a.pending105||0)+((window.me2nSumMap&&window.me2nSumMap[a.code])||0);vb=(b.pendingNoPO||0)+(b.pending103||0)+(b.pending105||0)+((window.me2nSumMap&&window.me2nSumMap[b.code])||0);}
@@ -4117,8 +4128,7 @@ function renderInv(){
     const lv=lvl(r.stock),pct=Math.min(100,Math.round(r.stock/maxS*100));
     const bc=lv.k==='hi'?'var(--blue)':lv.k==='ok'?'var(--accent)':'var(--accent3)';
     // cache mb51MonthsMap lookup ต่อ row — ไม่ต้องเรียก 3 ครั้ง
-    var _m51 = window.mb51MonthsMap && window.mb51MonthsMap[r.code];
-    var _ml  = (_m51 && _m51.avg) ? Math.round((r.stock / _m51.avg) * 10) / 10 : null;
+    var _ml = _invMl(r);
     var mlColor  = _ml===null ? 'var(--muted)' : _ml<3 ? 'var(--accent2)' : _ml<6 ? 'var(--accent3)' : 'var(--blue)';
     var mlWeight = _ml!==null && _ml<6 ? '700' : '400';
     var mlText   = _ml===null ? '–' : _ml;
@@ -6998,7 +7008,7 @@ function _mb51Compute(hist){
   return result;
 }
 
-// ค่าเฉลี่ยต่อรหัส (รวมทุกแบทช์) ให้หน้าสินค้าคงคลังและแนะนำจัดซื้อใช้
+// ค่าเฉลี่ยแยกแบทช์ (รหัส||แบทช์) ให้หน้าสินค้าคงคลังและแนะนำจัดซื้อใช้ และค่ารวมทุกแบทช์ (รหัส)
 function _mb51BuildMaps(){
   window.mb51MonthsMap={};
   var stk={},qty={};
