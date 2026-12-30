@@ -2047,7 +2047,7 @@ td.mono { font-family: 'IBM Plex Mono', monospace; font-size: .77rem; color: var
         ส่งออก CSV
       </button>
       <select id="monthsLeftFilter" onchange="invFilter.monthsLeft=this.value;invPage=1;renderInv()" style="font-size:.83rem"><option value="">ทุกระยะเวลา</option><option value="3">เหลือ &lt; 3 เดือน</option><option value="6">เหลือ &lt; 6 เดือน</option><option value="12">เหลือ &lt; 12 เดือน</option></select>
-      <select id="mb51AlertFilter_inv" onchange="invFilter.mb51Alert=this.value;invPage=1;renderInv()" style="font-size:.83rem"><option value="">ทุกสถานะ MB51</option><option value="dead">🔴 Dead Stock</option><option value="slow">🟡 Slow Moving</option><option value="normal">🟢 ปกติ</option></select>
+      <select id="mb51AlertFilter_inv" onchange="invFilter.mb51Alert=this.value;invPage=1;renderInv()" style="font-size:.83rem"><option value="">ทุกสถานะ MB51</option><option value="dead">🔴 Dead Stock</option><option value="slow">🟡 Slow Moving</option><option value="over">🟠 Over stock</option><option value="new">🔵 ของใหม่</option><option value="normal">🟢 ปกติ</option></select>
       <select id="invShortageFilter" onchange="invFilter.shortage=this.value;invPage=1;renderInv()" style="font-size:.83rem">
         <option value="">ทุกสถานะพัสดุ</option>
         <option value="shortage">🔴 พัสดุขาดแคลน</option>
@@ -2454,7 +2454,7 @@ td.mono { font-family: 'IBM Plex Mono', monospace; font-size: .77rem; color: var
     <div id="mb51Main">
     <div class="stats" id="mb51StatsRow" style="margin-bottom:20px"></div>
     <div class="toolbar" style="margin-bottom:14px;flex-wrap:wrap"><div class="sw"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input type="text" id="mb51Search" placeholder="ค้นหารหัส / ชื่อพัสดุ…" oninput="debounce(renderMb51)()"></div>
-      <select id="mb51AlertFilter" onchange="renderMb51()" style="font-size:.83rem"><option value="">ทุกสถานะ</option><option value="dead">🔴 Dead Stock</option><option value="slow">🟡 Slow Moving</option><option value="normal">🟢 ปกติ</option></select>
+      <select id="mb51AlertFilter" onchange="renderMb51()" style="font-size:.83rem"><option value="">ทุกสถานะ</option><option value="dead">🔴 Dead Stock</option><option value="slow">🟡 Slow Moving</option><option value="over">🟠 Over stock</option><option value="new">🔵 ของใหม่</option><option value="normal">🟢 ปกติ</option></select>
       <select id="mb51MonthsFilter" onchange="renderMb51()" style="font-size:.83rem"><option value="">ทุกระยะ</option><option value="3">ใช้ได้ &lt; 3 เดือน</option><option value="6">ใช้ได้ &lt; 6 เดือน</option><option value="12">ใช้ได้ &lt; 12 เดือน</option></select>
       <select id="mb51StockFilter" onchange="renderMb51()" style="font-size:.83rem"><option value="">ทุกคงคลัง</option><option value="zero">คงคลัง = 0</option><option value="pos" selected>คงคลัง &gt; 0</option></select>
       <div class="ms-wrap" id="mb51BatchWrap">
@@ -6991,17 +6991,19 @@ function _mb51Compute(hist){
   var round=function(a){return a.map(function(x){return Math.round(x*1000)/1000;});};
   Object.keys(hist.keys).forEach(function(key){
     var i=key.indexOf('||'),code=key.slice(0,i),batch=key.slice(i+2),e=hist.keys[key];
-    var all=[0,0,0,0,0,0,0,0],y=[0,0,0,0,0,0,0,0],last=0;
+    var all=[0,0,0,0,0,0,0,0],y=[0,0,0,0,0,0,0,0],last=0,fin=null,mon={};
     Object.keys(e).forEach(function(x){
       var q=e[x]; x=+x; var day=Math.floor(x/100),c=x%100,sg=c>=10?-1:1; c%=10;
       all[c]+=sg*q; if(span<12||day>to-365)y[c]+=sg*q;
       if(c<=5&&sg>0&&day>last)last=day;
+      if(c>5&&sg>0&&(fin===null||day<fin))fin=day;
+      if(c<=5&&sg>0&&(span<12||day>to-365)){var dt=new Date(day*MB51_DAY);mon[dt.getUTCFullYear()*12+dt.getUTCMonth()]=1;}
     });
     var net=_mb51Out(all),n12=_mb51Out(y);
     result.push({code:code,name:hist.names[code]||nameMap[code]||'',batch:batch,liveStock:0,liveValue:0,warehouses:'',
       avgMonthlyUsage:Math.max(0,Math.round(net/span*100)/100),avg12:Math.max(0,Math.round(n12/m12n*100)/100),
       lastIssueDate:last?new Date(last*MB51_DAY):null,daysSinceLastIssue:last?Math.floor((today-last*MB51_DAY)/MB51_DAY):null,
-      totalIssueQty:Math.max(0,Math.round(net)),netQty:Math.round(net),totalIssueVal:0,mAll:round(all),m12:round(y),alert:'normal',spanMonths:span});
+      totalIssueQty:Math.max(0,Math.round(net)),netQty:Math.round(net),totalIssueVal:0,mAll:round(all),m12:round(y),firstIn:fin,mon12:Object.keys(mon).length,alert:'normal',spanMonths:span});
   });
   window._mb51SpanMonths=span;
   window._mb51Meta={from:from,to:to,span:span,gaps:_mb51Gaps(hist.ranges),v:15};
@@ -7113,7 +7115,7 @@ function _mb51Confirm(files,add,base,merged,baseErr){
   if(lack('hasWbs')) warns.push('ไม่มีคอลัมน์ องค์ประกอบ WBS จึงแยกงบ C/I/P ไม่ได้: '+lack('hasWbs'));
   if(lack('hasBatch')) warns.push('ไม่มีคอลัมน์ แบทช์ ทุกแถวจึงนับเป็นแบทช์ N: '+lack('hasBatch'));
   if(sum('odd')) warns.push(n(sum('odd'))+' แถวมีรหัสแบทช์อื่นนอกจาก N/R จัดเข้า N หรือ R ด้วยกฎเดียวกับ MB52');
-  if(!sum('other')) warns.push('ไฟล์มีเฉพาะรายการเบิก พัสดุที่รับเข้าแต่ไม่เคยเบิกจะไม่ขึ้นใน Dead Stock');
+  if(!sum('other')) warns.push('ไฟล์มีเฉพาะรายการเบิก จะแยกของใหม่ที่เพิ่งรับเข้าออกจาก Dead Stock ไม่ได้');
   _mb51Gaps((merged||add).ranges).forEach(function(g){warns.push('ไม่มีข้อมูลช่วง '+_mb51DayStr(g[0])+' – '+_mb51DayStr(g[1])+(merged?' (นับรวมข้อมูลเดิมแล้ว)':'')+' ค่าเฉลี่ยจะต่ำกว่าจริง');});
   if(merged&&merged.replaced>20&&merged.added<merged.replaced*0.5) warns.push('ไฟล์ใหม่มีรายการน้อยกว่าข้อมูลเดิมในช่วงวันที่เดียวกันมาก ตรวจว่าไฟล์ไม่ได้กรองไว้ก่อนเลือกรวม');
   if(!base&&!baseErr&&mb51Result.length) warns.push('ข้อมูล MB51 เดิมอัปก่อน v1.5 รวมต่อไม่ได้ ไฟล์ชุดนี้จะแทนข้อมูลเดิมทั้งหมด');
@@ -7144,26 +7146,61 @@ function _mb51Apply(hist){
 }
 
 // [v1.1] คำนวณสต็อกและสถานะ MB51 จุดเดียว — ใช้ทั้งตอนอัปโหลด โหลดจาก cloud และเมื่อ MB52/ZMB25 เปลี่ยน
+// [v1.8] เกณฑ์สถานะ (ตกลง 30/12/2026)
+// ปกติ = เบิกใน 12 เดือน หรือมีความต้องการใน ZMB25 · Over stock = เบิกใน 12 เดือน แต่ของพอใช้เกิน 12 เดือน
+// ใช้เป็นช่วง ๆ (เบิกไม่เกิน 4 เดือนใน 12 เดือน) และของพอใช้ไม่เกิน 36 เดือน = Slow แทน Over stock
+// Slow = ไม่เบิก 12-24 เดือน · Dead = ไม่เบิกเกิน 24 เดือน (ทั้งคู่ไม่มีความต้องการ) · ของใหม่ = ไม่เคยเบิก และรับเข้าครั้งแรกไม่ถึง 12 เดือน
+var M51_ST={
+  dead:['🔴 Dead Stock','#f87171','background:rgba(255,107,107,.15);color:var(--accent2);border:1px solid rgba(255,107,107,.3)','background:rgba(255,107,107,.04)'],
+  slow:['🟡 Slow Moving','#fbbf24','background:rgba(255,201,60,.12);color:var(--accent3);border:1px solid rgba(255,201,60,.3)','background:rgba(255,201,60,.04)'],
+  over:['🟠 Over stock','#fb923c','background:rgba(251,146,60,.12);color:#fb923c;border:1px solid rgba(251,146,60,.35)',''],
+  new:['🔵 ของใหม่','#60a5fa','background:rgba(96,165,250,.12);color:var(--blue);border:1px solid rgba(96,165,250,.35)',''],
+  normal:['🟢 ปกติ','#4fffb0','','']
+};
+var M51_FEW=4, M51_MANY=36; // เบิกไม่เกินกี่เดือนใน 12 เดือน, ของพอใช้ไม่เกินกี่เดือน
+var M51_ORD=['dead','slow','over','new','normal'];
+function _mb51Status(r,demand,today,from){ // today, from = เลขวัน
+  var idle=r.daysSinceLastIssue, isNew=false;
+  if(idle===null){ // ไม่พบการเบิกเลย: นับจากวันที่รับเข้าครั้งแรก ถ้าไม่มีรับเข้านับจากต้นข้อมูล
+    var f=r.firstIn;
+    if(f==null&&r.m12){ var a=r.mAll[6]+r.mAll[7],y=r.m12[6]+r.m12[7]; if(y>0&&Math.abs(a-y)<0.001) isNew=true; } // ข้อมูลที่อัปก่อน v1.8 ไม่มีวันรับเข้า
+    idle=today-(f==null?from:f); if(f!=null&&idle<=365) isNew=true;
+  } else if(idle<=365) {
+    var net=r.netQty!==undefined&&r.netQty!==null?r.netQty/(r.spanMonths||12):r.avgMonthlyUsage;
+    var use=r.avgMonthlyUsage>0?r.avgMonthlyUsage:Math.max(0,net);
+    if(!(r.liveStock>0&&r.liveStock>use*12)) return 'normal';
+    if(r.mon12!=null&&r.mon12<=M51_FEW&&r.liveStock<=use*M51_MANY) return demand>0?'normal':'slow';
+    return 'over';
+  }
+  if(demand>0) return 'normal';
+  if(isNew) return 'new';
+  return idle>730?'dead':idle>365?'slow':'normal';
+}
 function _refreshMb51Status(){
   if(!mb51Result.length) return;
-  var inv={}, dem={};
+  mb51Result=mb51Result.filter(function(r){return !r.syn;});
+  if(!mb51Result.length) return;
+  var inv={}, dem={}, has={}, span=mb51Result[0].spanMonths||12;
+  var today=Math.floor(Date.now()/MB51_DAY), from=window._mb51Meta?window._mb51Meta.from:Math.round(today-span*30.44);
   invData.forEach(function(d){ inv[d.code+'||'+(d.batch||'')]=d; });
   zmbResult.forEach(function(z){ dem[z.code]=z.demand||0; });
+  mb51Result.forEach(function(r){has[r.code+'||'+r.batch]=1;});
+  // มีของใน MB52 แต่ไม่มีรายการใน MB51 เลย = ไม่เคลื่อนไหวตลอดช่วงข้อมูล (แสดงผลเท่านั้น ไม่บันทึกขึ้น cloud)
+  invData.forEach(function(d){
+    var b=_mb51Batch(d.batch||''),k=d.code+'||'+b; if(!(d.stock>0)||has[k]) return; has[k]=1;
+    mb51Result.push({syn:true,code:d.code,name:d.name||nameMap[d.code]||'',batch:b,avgMonthlyUsage:0,avg12:0,netQty:0,totalIssueQty:0,totalIssueVal:0,
+      lastIssueDate:null,daysSinceLastIssue:null,mAll:[0,0,0,0,0,0,0,0],m12:[0,0,0,0,0,0,0,0],firstIn:null,mon12:0,alert:'normal',spanMonths:span});
+  });
   mb51Result.forEach(function(r){
     var d=inv[r.code+'||'+r.batch];
     r.liveStock=d?(d.stock||0):0; r.liveValue=d?(d.value||0):0; r.warehouses=d?(d.warehouses||''):'';
-    var months=r.avgMonthlyUsage>0&&r.liveStock>0?r.liveStock/r.avgMonthlyUsage:null;
-    var days=r.daysSinceLastIssue;
-    if(days===null||days>180) r.alert=(dem[r.code]||0)>0?'slow':'dead'; // ไม่เบิกเกิน 180 วัน: มีแผนใช้ = slow, ไม่มี = dead
-    else if(days>90) r.alert='slow';                                     // 91-180 วัน
-    else if(months!==null&&months>12) r.alert='slow';                    // ของพอใช้เกิน 12 เดือน
-    else r.alert='normal';
+    r.alert=_mb51Status(r,dem[r.code]||0,today,from);
   });
 }
 
 // [v1.3] เก็บผลสรุปต่อรหัส คืนค่า true เมื่อบันทึกได้จริง
 function saveMb51Cloud(){
-  var saveData=mb51Result.map(function(r){return {code:r.code,batch:r.batch||'',name:r.name,avgMonthlyUsage:r.avgMonthlyUsage,avg12:r.avg12,netQty:r.netQty,mAll:r.mAll,m12:r.m12,daysSinceLastIssue:r.daysSinceLastIssue,lastIssueDate:r.lastIssueDate?r.lastIssueDate.toISOString():null,alert:r.alert,totalIssueQty:r.totalIssueQty,totalIssueVal:r.totalIssueVal,spanMonths:r.spanMonths};});
+  var saveData=mb51Result.filter(function(r){return !r.syn;}).map(function(r){return {code:r.code,batch:r.batch||'',name:r.name,avgMonthlyUsage:r.avgMonthlyUsage,avg12:r.avg12,netQty:r.netQty,mAll:r.mAll,m12:r.m12,firstIn:r.firstIn===undefined?null:r.firstIn,mon12:r.mon12===undefined?null:r.mon12,daysSinceLastIssue:r.daysSinceLastIssue,lastIssueDate:r.lastIssueDate?r.lastIssueDate.toISOString():null,alert:r.alert,totalIssueQty:r.totalIssueQty,totalIssueVal:r.totalIssueVal,spanMonths:r.spanMonths};});
   if(saveData.length) saveData[0].meta=window._mb51Meta;
   return window.fbSave('mb51',saveData);
 }
@@ -7189,8 +7226,7 @@ function filteredMb51(){
     r.liveStock=_ls;r.liveValue=_lv;
     r.valuePct=_lv>0?Math.round((_lv/totalVal)*10000)/100:0; // % ของมูลค่ารวม ทศนิยม 2 ตำแหน่ง
     r.liveMonthsLeft=(r.avgMonthlyUsage>0&&_ls>0)?Math.round((_ls/r.avgMonthlyUsage)*10)/10:(_ls<=0?0:null);
-    var liveAnnualVal=r.avgMonthlyUsage*12;
-    r.liveTurnover=(_lv>0&&liveAnnualVal>0)?Math.round((liveAnnualVal/_lv)*100)/100:null;
+    r.liveTurnover=(_ls>0&&r.avgMonthlyUsage>0)?Math.round((r.avgMonthlyUsage*12/_ls)*100)/100:null; // [v1.8] จำนวนที่เบิกต่อปี ÷ จำนวนคงคลัง
     if(msState.mb51Batch.size>0&&!msState.mb51Batch.has(r.batch))continue;
     if(q&&!r.code.includes(q)&&!r.name.toLowerCase().includes(q))continue;
     if(af&&r.alert!==af)continue;
@@ -7206,6 +7242,8 @@ function filteredMb51(){
     else if(col==='valuePct'){va=a.valuePct;vb=b.valuePct;}
     else if(col==='monthsLeft'){va=a.liveMonthsLeft;vb=b.liveMonthsLeft;}
     else if(col==='batch'){va=a.batch||'';vb=b.batch||'';}
+    else if(col==='alert'){va=M51_ORD.indexOf(a.alert);vb=M51_ORD.indexOf(b.alert);}
+    else if(col==='turnoverRatio'){va=a.liveTurnover;vb=b.liveTurnover;}
     else{va=a[col];vb=b[col];}
     if(va===null||va===undefined)va=mb51Sort.dir>0?Infinity:-Infinity;
     if(vb===null||vb===undefined)vb=mb51Sort.dir>0?Infinity:-Infinity;
@@ -7333,7 +7371,7 @@ function _mb51InfoText(){
   if(!m) return 'ข้อมูล MB51 ชุดนี้อัปก่อน v1.3 ยังไม่หักรายการคืน และไม่มีค่าเฉลี่ย 12 เดือน ต้องอัปโหลด MB51 ใหม่';
   return 'ข้อมูล MB51 '+_mb51DayStr(m.from)+' – '+_mb51DayStr(m.to)+' ('+m.span.toFixed(1)+' เดือน) · '+(m.v>=15?'นับออก 261/281/201/221 และ 351 เฉพาะที่มี SLoc หักรายการกลับแล้ว (262 แบทช์ R นับเป็นของส่งคืน)':'อัปก่อน v1.5 ยังไม่ใช้กฎใหม่ ต้องอัปโหลด MB51 ใหม่')+' · '
     +(m.span<12?'ข้อมูลไม่ถึง 12 เดือน ค่าเฉลี่ยทั้งสองช่องจึงเท่ากัน':'12 เดือนล่าสุดนับย้อนจาก '+_mb51DayStr(m.to))
-    +' · "ใช้ได้ (เดือน)" คิดจากค่าเฉลี่ยทั้งช่วง'
+    +' · "ใช้ได้ (เดือน)" คิดจากค่าเฉลี่ยทั้งช่วง'+(mb51Result[0].mon12==null?' · ⚠ อัปโหลด MB51 ใหม่ 1 รอบ เพื่อแยก Slow Moving ของที่ใช้เป็นช่วง ๆ ออกจาก Over stock':'')
     +(m.gaps||[]).map(function(g){return ' · ⚠ ไม่มีข้อมูล '+_mb51DayStr(g[0])+' – '+_mb51DayStr(g[1]);}).join('');
 }
 function renderMb51(){
@@ -7342,28 +7380,20 @@ function renderMb51(){
   var rows=filteredMb51(),total=rows.length,pages=Math.max(1,Math.ceil(total/MB51_PS));
   if(mb51Page>pages)mb51Page=pages;
   var sl=rows.slice((mb51Page-1)*MB51_PS,mb51Page*MB51_PS);
-  var dc=0,sc=0,nc=0,l3=0;
-  var dv=0,sv=0,nv=0; // มูลค่าแยกตามสถานะ
+  var st={}; M51_ORD.forEach(function(k){st[k]={c:0,v:0};}); // จำนวนและมูลค่าแยกตามสถานะ
   for(var i=0;i<mb51Result.length;i++){
     var _r=mb51Result[i];
     if(msState.mb51Batch.size>0&&!msState.mb51Batch.has(_r.batch))continue; // [v1.4] การ์ดนับเฉพาะแบทช์ที่เลือก (เริ่มต้น N)
     var _v=_r.liveValue||0;
-    if(_r.alert==='dead'){dc++;dv+=_v;}
-    else if(_r.alert==='slow'){sc++;sv+=_v;}
-    else{nc++;nv+=_v;}
-    if(_r.liveMonthsLeft!==undefined&&_r.liveMonthsLeft!==null&&_r.liveMonthsLeft<3)l3++;
+    st[_r.alert].c++; st[_r.alert].v+=_v;
   }
-  var totalVal=dv+sv+nv;
+  var totalVal=0,totalCnt=0; M51_ORD.forEach(function(k){totalVal+=st[k].v;totalCnt+=st[k].c;});
   var fmtVal=function(v){return v>=1e6?(v/1e6).toFixed(1)+'M':v>=1e3?(v/1e3).toFixed(0)+'K':v.toFixed(0);};
   var pct=function(v){return totalVal>0?Math.round(v/totalVal*100):0;};
 
   // สร้าง SVG donut
   var size=140,cx=70,cy=70,r1=52,r2=30;
-  var segments=[
-    {val:dv,color:'#f87171',label:'Dead Stock',cnt:dc},
-    {val:sv,color:'#fbbf24',label:'Slow Moving',cnt:sc},
-    {val:nv,color:'#4fffb0',label:'ปกติ',cnt:nc}
-  ];
+  var segments=M51_ORD.map(function(k){return {val:st[k].v,color:M51_ST[k][1],label:M51_ST[k][0].slice(3),cnt:st[k].c};});
   var svgPaths='';
   var startAngle=-Math.PI/2;
   segments.forEach(function(seg){
@@ -7379,7 +7409,7 @@ function renderMb51(){
     startAngle=endAngle;
   });
   // center text
-  svgPaths+='<text x="'+cx+'" y="'+(cy-7)+'" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="11" fill="#e8ecf4" font-weight="700">'+(dc+sc+nc).toLocaleString()+'</text>';
+  svgPaths+='<text x="'+cx+'" y="'+(cy-7)+'" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="11" fill="#e8ecf4" font-weight="700">'+totalCnt.toLocaleString()+'</text>';
   svgPaths+='<text x="'+cx+'" y="'+(cy+8)+'" text-anchor="middle" font-family="Sarabun,sans-serif" font-size="8.5" fill="#6b7280">รายการ</text>';
 
   // legend
@@ -7402,6 +7432,7 @@ function renderMb51(){
     '<div style="flex:1;min-width:0">'+
       '<div style="font-size:.7rem;color:var(--muted);margin-bottom:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase">สัดส่วนมูลค่าพัสดุตามสถานะ — แบทช์ '+(_h([...msState.mb51Batch].filter(Boolean).join(', '))||'ทั้งหมด')+' — มูลค่ารวม ฿'+fmtVal(totalVal)+'</div>'+
       '<div style="display:flex;gap:8px;flex-wrap:wrap">'+legend+'</div>'+
+      '<div style="font-size:.75rem;color:var(--muted);margin-top:10px;line-height:1.7">Over stock = เบิกใน 12 เดือน แต่ของพอใช้เกิน 12 เดือน · Slow Moving = ไม่เบิก 12-24 เดือน หรือใช้เป็นช่วง ๆ (เบิกไม่เกิน 4 เดือนใน 12 เดือน และของพอใช้ 12-36 เดือน) · Dead Stock = ไม่เบิกเกิน 24 เดือน · ของใหม่ = ยังไม่เคยเบิก และรับเข้าไม่ถึง 12 เดือน · รหัสที่ไม่เบิกแต่มีความต้องการใน ZMB25 = ปกติ</div>'+
     '</div>'+
   '</div>';
   var cc=document.getElementById('mb51Count');if(cc)cc.textContent=total.toLocaleString()+' รายการ';
@@ -7410,13 +7441,13 @@ function renderMb51(){
   for(var i=0;i<sl.length;i++){
     var r=sl[i];
     var liveStock=r.liveStock||0,liveVal=r.liveValue||0,liveML=r.liveMonthsLeft,liveTR=r.liveTurnover;
-    var ab=r.alert==='dead'?'<span class="badge" style="background:rgba(255,107,107,.15);color:var(--accent2);border:1px solid rgba(255,107,107,.3)">🔴 Dead Stock</span>':r.alert==='slow'?'<span class="badge" style="background:rgba(255,201,60,.12);color:var(--accent3);border:1px solid rgba(255,201,60,.3)">🟡 Slow Moving</span>':'<span class="badge ok">🟢 ปกติ</span>';
+    var _st=M51_ST[r.alert], ab='<span class="badge'+(r.alert==='normal'?' ok':'')+'" style="white-space:nowrap;'+_st[2]+'">'+_st[0]+'</span>';
     var mlc=liveML===null?'var(--muted)':liveML<3?'var(--accent2)':liveML<6?'var(--accent3)':'var(--blue)';
     var mlt=liveML===null?'–':liveML===0?'0':liveML.toLocaleString(undefined,{maximumFractionDigits:1});
-    var tc=r.alert==='dead'?'background:rgba(255,107,107,.04)':r.alert==='slow'?'background:rgba(255,201,60,.04)':'';
+    var tc=_st[3];
     var ld=r.lastIssueDate?(String(r.lastIssueDate.getDate()).padStart(2,'0')+'/'+(String(r.lastIssueDate.getMonth()+1).padStart(2,'0'))+'/'+r.lastIssueDate.getFullYear()):'–';
-    var ds=r.daysSinceLastIssue!==null?(r.daysSinceLastIssue+' วัน'):'ไม่มีข้อมูล';
-    var dc2=r.daysSinceLastIssue!==null&&r.daysSinceLastIssue>180?'var(--accent2)':r.daysSinceLastIssue!==null&&r.daysSinceLastIssue>90?'var(--accent3)':'var(--muted)';
+    var ds=r.daysSinceLastIssue!==null?(r.daysSinceLastIssue+' วัน'):'ไม่พบการเบิก';
+    var dc2=r.daysSinceLastIssue!==null&&r.daysSinceLastIssue>730?'var(--accent2)':r.daysSinceLastIssue!==null&&r.daysSinceLastIssue>365?'var(--accent3)':'var(--muted)';
     var trc=liveTR!==null?(liveTR<1?'var(--accent2)':liveTR<2?'var(--accent3)':'var(--accent)'):'var(--muted)';
     html+='<tr style="animation-delay:'+(i*8)+'ms;'+tc+'">'
       +'<td class="mono" style="font-weight:700;color:var(--text)">'+_h(r.code)+'</td>'
@@ -7447,7 +7478,7 @@ function exportMb51CSV(){
   var rows=filteredMb51();
   var hdr=['รหัสวัสดุ','ชื่อวัสดุ','คงคลัง','มูลค่าคงคลัง','% มูลค่า','เฉลี่ยใช้/เดือน (ทั้งช่วง)','เฉลี่ยใช้/เดือน (12 เดือนล่าสุด)','ใช้ได้ (เดือน)','Turnover','วันที่ไม่เคลื่อนไหว','เบิกล่าสุด','สถานะ'];
   var data=[];
-  for(var i=0;i<rows.length;i++){var r=rows[i];var ld=r.lastIssueDate?(String(r.lastIssueDate.getDate()).padStart(2,'0')+'/'+(String(r.lastIssueDate.getMonth()+1).padStart(2,'0'))+'/'+r.lastIssueDate.getFullYear()):'';data.push([r.code,r.name,r.liveStock,r.liveValue,r.valuePct,r.avgMonthlyUsage,r.avg12==null?'':String(r.avg12),r.liveMonthsLeft,r.liveTurnover,r.daysSinceLastIssue,ld,r.alert]);}
+  for(var i=0;i<rows.length;i++){var r=rows[i];var ld=r.lastIssueDate?(String(r.lastIssueDate.getDate()).padStart(2,'0')+'/'+(String(r.lastIssueDate.getMonth()+1).padStart(2,'0'))+'/'+r.lastIssueDate.getFullYear()):'';data.push([r.code,r.name,r.liveStock,r.liveValue,r.valuePct,r.avgMonthlyUsage,r.avg12==null?'':String(r.avg12),r.liveMonthsLeft,r.liveTurnover,r.daysSinceLastIssue,ld,M51_ST[r.alert][0].slice(3)]);}
   dlCSV([hdr].concat(data),'mb51_movement.csv');
 }
 
@@ -7472,7 +7503,7 @@ window.loadMb51Cloud=async function(){
       var ck=r.code+'||'+bk;
       codeMap[ck]={code:r.code,batch:bk,name:r.name||'',avg:r.avgMonthlyUsage,
         totalIssueQty:totalQty>0?totalQty:estQty,
-        totalIssueVal:r.totalIssueVal||0,avg12:r.avg12,netQty:r.netQty,mAll:r.mAll,m12:r.m12, // [v1.4]
+        totalIssueVal:r.totalIssueVal||0,avg12:r.avg12,netQty:r.netQty,mAll:r.mAll,m12:r.m12,firstIn:r.firstIn,mon12:r.mon12, // [v1.4]
         lastIssueTime:r.lastIssueDate?new Date(r.lastIssueDate).getTime():0};
     }
     // join กับ invData ตาม code+batch
@@ -7494,7 +7525,7 @@ window.loadMb51Cloud=async function(){
       result.push({code:c.code,name:c.name||nameMap[c.code]||'',batch:c.batch,
         liveStock:invR2.stock,liveValue:invR2.value,warehouses:invR2.warehouses,
         avgMonthlyUsage:avg,lastIssueDate:lastDate,daysSinceLastIssue:days,
-        totalIssueQty:Math.round(c.totalIssueQty),totalIssueVal:c.totalIssueVal,avg12:c.avg12,netQty:c.netQty,mAll:c.mAll,m12:c.m12,
+        totalIssueQty:Math.round(c.totalIssueQty),totalIssueVal:c.totalIssueVal,avg12:c.avg12,netQty:c.netQty,mAll:c.mAll,m12:c.m12,firstIn:c.firstIn,mon12:c.mon12,
         alert:'normal',spanMonths:spanMonths});
     }
     mb51Result=result;
