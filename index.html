@@ -246,6 +246,10 @@ window.fbLoadPendingUsers = async function(){
 window.fbUpdateUserPerms = async function(uid, perms){
   await updateDoc(doc(db,'users',uid), perms);
 };
+// [v1.3] ลบข้อมูลผู้ใช้ด้วยสิทธิ์แอดมินที่ล็อกอินรหัสพนักงาน
+window.fbDeleteUserDoc = async function(uid){
+  await deleteDoc(doc(db,'users',uid));
+};
 
 // ══ Save to Firestore (แบ่งหลาย doc ถ้าใหญ่) ══════════════════
 window.fbSave = async function(key, data){
@@ -371,6 +375,7 @@ window.loadCloudData = async function(){
     fetchBorrow();
     if(typeof syncAll==='function') setTimeout(function(){syncAll();},400);
     if(window.loadMb51Cloud) window.loadMb51Cloud();
+    if(window.loadCodeMapCloud) window.loadCodeMapCloud(); // [v1.3]
     if(window.loadMe2nCloud) window.loadMe2nCloud();
     if(window.loadLockListCloud) window.loadLockListCloud();
   }catch(e){
@@ -1933,7 +1938,8 @@ td.mono { font-family: 'IBM Plex Mono', monospace; font-size: .77rem; color: var
     <input type="file" id="fileInput"      accept=".xlsx,.xls" onchange="handleFile(event)">
     <input type="file" id="cn43nInput"     accept=".xlsx,.xls" onchange="handleCn43n(event)">
     <input type="file" id="zmb25Input"     accept=".xlsx,.xls" onchange="handleZmb25(event)">
-    <input type="file" id="mb51Input"      accept=".xlsx,.xls" onchange="handleMb51(event)">
+    <input type="file" id="mb51Input"      accept=".xlsx,.xls" multiple onchange="handleMb51(event)">
+    <input type="file" id="codeMapInput" style="display:none" accept=".xlsx,.xls" onchange="handleCodeMap(event)">
     <input type="file" id="me2nInput103"   accept=".xlsx,.xls" onchange="handleMe2n(event,'103')">
     <input type="file" id="me2nInput104"   accept=".xlsx,.xls" onchange="handleMe2n(event,'104')">
     <span class="hsource" style="display:none" id="sapBadge">SAP MB52</span>
@@ -1956,6 +1962,7 @@ td.mono { font-family: 'IBM Plex Mono', monospace; font-size: .77rem; color: var
         <button class="tab-dd-item" data-tab="zmb" onclick="pickTabGroup('zmb','stock')"><span class="dd-dot"></span>📊 ความต้องการพัสดุ (ZMB25·281)</button>
         <button class="tab-dd-item" data-tab="zmb261" onclick="pickTabGroup('zmb261','stock')"><span class="dd-dot"></span>🔧 ความต้องการพัสดุ (ZMB25·261)</button>
         <button class="tab-dd-item" data-tab="mb51" onclick="pickTabGroup('mb51','stock')"><span class="dd-dot"></span>📈 เคลื่อนไหวพัสดุ (MB51)</button>
+        <button class="tab-dd-item" data-tab="oldnew" onclick="pickTabGroup('oldnew','stock')"><span class="dd-dot"></span>🔁 รหัสเก่า-ใหม่</button>
         <button class="tab-dd-item" data-tab="concrete" onclick="pickTabGroup('concrete','stock')"><span class="dd-dot"></span>🏗 ติดตามคอนกรีต</button>
         <button class="tab-dd-item" data-tab="concrete_count" onclick="pickTabGroup('concrete_count','stock')"><span class="dd-dot"></span>📋 ตรวจนับคอนกรีต</button>
         <button class="tab-dd-item" data-tab="ss21" onclick="pickTabGroup('ss21','stock')"><span class="dd-dot"></span>📊 Safety Stock 0021</button>
@@ -2405,9 +2412,26 @@ td.mono { font-family: 'IBM Plex Mono', monospace; font-size: .77rem; color: var
     <div class="tw"><div class="ts"><table><thead><tr><th data-tbl="concrete" data-col="code">รหัสวัสดุ <span class="si">↕</span></th><th data-tbl="concrete" data-col="name">ชื่อวัสดุ <span class="si">↕</span></th><th data-tbl="concrete" data-col="wbs">WBS <span class="si">↕</span></th><th data-tbl="concrete" data-col="wbsName">ชื่องาน <span class="si">↕</span></th><th data-tbl="concrete" data-col="network">โครงข่าย <span class="si">↕</span></th><th data-tbl="concrete" data-col="supervisor">ช่างควบคุม <span class="si">↕</span></th><th data-tbl="concrete" data-col="estimate" style="color:var(--muted)">ประมาณการ <span class="si">↕</span></th><th data-tbl="concrete" data-col="moved" style="color:var(--accent)">เบิกแล้ว <span class="si">↕</span></th><th data-tbl="concrete" data-col="demand" style="color:var(--accent3)">ความต้องการ <span class="si">↕</span></th><th data-tbl="concrete" data-col="status">สถานะ <span class="si">↕</span></th><th data-tbl="concrete" data-col="reqDate">วันที่ <span class="si">↕</span></th></tr></thead><tbody id="concreteBody"></tbody></table></div><div class="pag"><span id="concretePi"></span><div class="pbtns" id="concretePbtns"></div></div></div>
   </div>
 
+  <!-- ══ [v1.3] รหัสเก่า-ใหม่ ══ -->
+  <div class="tab-panel" id="tab-oldnew">
+    <div class="stats" id="onStats"></div>
+    <div id="onInfo" style="font-size:.8rem;color:var(--muted);margin-bottom:12px"></div>
+    <div class="toolbar" style="margin-bottom:14px;flex-wrap:wrap"><div class="sw"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input type="text" id="onSearch" placeholder="ค้นหารหัสเก่า / ใหม่ / ชื่อ…" oninput="onPage=1;renderOldNew()"></div>
+      <select id="onStatus" onchange="onPage=1;renderOldNew()" style="font-size:.83rem"><option value="">ทุกสถานะ</option><option value="left" selected>รหัสเก่ายังมีของ</option><option value="nonew">หมดทั้งสองรหัส</option><option value="done">เก่าหมด ใหม่มีของ</option></select>
+      <select id="onGroup" onchange="onPage=1;renderOldNew()" style="font-size:.83rem"><option value="">ทุกกลุ่ม</option></select>
+      <select id="onScope" onchange="renderOldNew()" style="font-size:.83rem"><option value="n45">Batch N ใน 45 ที่จัดเก็บ</option><option value="all">ทุกแบทช์ ทุกที่จัดเก็บ</option></select>
+      <button class="btn btn-ghost" onclick="exportOldNewCSV()">⬇ ส่งออก CSV</button>
+      <button class="upload-btn edit-only" style="display:none" onclick="if(!gAccessToken&&!(window.userPerms&&window.userPerms.canUpload)){showToast('คุณไม่มีสิทธิ์อัปโหลด',true);return;}document.getElementById('codeMapInput').click()">อัปโหลดตารางรหัส</button>
+      <span class="cnt" id="onCount"></span>
+    </div>
+    <div class="tw"><div class="ts"><table><thead><tr><th data-tbl="on" data-col="old">รหัสเก่า <span class="si">↕</span></th><th data-tbl="on" data-col="name">ชื่อพัสดุ <span class="si">↕</span></th><th data-tbl="on" data-col="group">กลุ่ม <span class="si">↕</span></th><th data-tbl="on" data-col="news">รหัสใหม่ <span class="si">↕</span></th><th data-tbl="on" data-col="oldStock">คงเหลือรหัสเก่า <span class="si">↕</span></th><th data-tbl="on" data-col="oldValue">มูลค่า (บาท) <span class="si">↕</span></th><th data-tbl="on" data-col="newStock">คงเหลือรหัสใหม่ <span class="si">↕</span></th><th data-tbl="on" data-col="status">สถานะ <span class="si">↕</span></th></tr></thead><tbody id="onBody"></tbody></table></div>
+    <div class="pag"><span id="onPi"></span><div class="pbtns" id="onPbtns"></div></div></div>
+  </div>
+
   <!-- ══ TAB 7: MB51 เคลื่อนไหวพัสดุ ══ -->
   <div class="tab-panel" id="tab-mb51">
     <div class="stats" id="mb51StatsRow" style="margin-bottom:20px"></div>
+    <div id="mb51Info" style="font-size:.8rem;color:var(--muted);margin-bottom:12px"></div>
     <div class="toolbar" style="margin-bottom:14px;flex-wrap:wrap"><div class="sw"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input type="text" id="mb51Search" placeholder="ค้นหารหัส / ชื่อพัสดุ…" oninput="debounce(renderMb51)()"></div>
       <select id="mb51AlertFilter" onchange="renderMb51()" style="font-size:.83rem"><option value="">ทุกสถานะ</option><option value="dead">🔴 Dead Stock</option><option value="slow">🟡 Slow Moving</option><option value="normal">🟢 ปกติ</option></select>
       <select id="mb51MonthsFilter" onchange="renderMb51()" style="font-size:.83rem"><option value="">ทุกระยะ</option><option value="3">ใช้ได้ &lt; 3 เดือน</option><option value="6">ใช้ได้ &lt; 6 เดือน</option><option value="12">ใช้ได้ &lt; 12 เดือน</option></select>
@@ -2430,7 +2454,8 @@ td.mono { font-family: 'IBM Plex Mono', monospace; font-size: .77rem; color: var
       <th data-tbl="mb51" data-col="stock">คงคลัง <span class="si">↕</span></th>
       <th data-tbl="mb51" data-col="mb52Value" style="color:var(--muted)">มูลค่าคงคลัง (THB) <span class="si">↕</span></th>
       <th data-tbl="mb51" data-col="valuePct" style="color:var(--purple)">% มูลค่า <span class="si">↕</span></th>
-      <th data-tbl="mb51" data-col="avgMonthlyUsage" style="color:var(--accent3)">ค่าเฉลี่ยใช้/เดือน <span class="si">↕</span></th>
+      <th data-tbl="mb51" data-col="avgMonthlyUsage" style="color:var(--accent3)">เฉลี่ยใช้/เดือน (ทั้งช่วง) <span class="si">↕</span></th>
+      <th data-tbl="mb51" data-col="avg12" style="color:var(--accent3)">เฉลี่ยใช้/เดือน (12 เดือนล่าสุด) <span class="si">↕</span></th>
       <th data-tbl="mb51" data-col="monthsLeft" style="color:var(--blue)">ใช้ได้ (เดือน) <span class="si">↕</span></th>
       <th data-tbl="mb51" data-col="turnoverRatio" style="color:var(--purple)">Turnover (รอบ/ปี) <span class="si">↕</span></th>
       <th data-tbl="mb51" data-col="daysSinceLastIssue" style="color:var(--muted)">วันที่ไม่เคลื่อนไหว <span class="si">↕</span></th>
@@ -2496,6 +2521,12 @@ td.mono { font-family: 'IBM Plex Mono', monospace; font-size: .77rem; color: var
   </div>
 
   <!-- Queue Modal -->
+  <div class="mo-overlay" id="v13Mo">
+    <div class="mo-box" style="max-width:640px">
+      <div class="mo-hdr"><div id="v13MoTitle" style="font-weight:700"></div><button class="mo-close" onclick="closeV13Mo()">✕</button></div>
+      <div class="mo-body" id="v13MoBody"></div>
+    </div>
+  </div>
   <div class="mo-overlay" id="queueMo" onclick="if(event.target===this)closeQueueMo()" style="display:none">
     <div class="mo-box" style="max-width:480px">
       <div class="mo-hdr">
@@ -3080,13 +3111,13 @@ let msState = { wh: new Set([...DEFAULT_WH]), batch: new Set(['N','']), s103: ne
 // ══ Tab switching ═════════════════════════════════════════════
 // ── Tab group config ──────────────────────────────────────────
 const _tabGroupMap = {
-  inv:'stock', zmb:'stock', mb51:'stock', concrete:'stock', ss21:'stock', ss23:'stock',
+  inv:'stock', zmb:'stock', mb51:'stock', oldnew:'stock', concrete:'stock', ss21:'stock', ss23:'stock',
   me2n:'procure', pr:'procure', lt:'procure',
   queue:'ops', borrow:'ops',
   concrete_count:'stock', recommend:'recommend'
 };
 const _tabGroupLabels = {
-  inv:'สินค้าคงคลัง', zmb:'ความต้องการพัสดุ', mb51:'เคลื่อนไหวพัสดุ',
+  inv:'สินค้าคงคลัง', zmb:'ความต้องการพัสดุ', mb51:'เคลื่อนไหวพัสดุ', oldnew:'รหัสเก่า-ใหม่',
   concrete:'ติดตามคอนกรีต', ss21:'Safety Stock 0021', ss23:'Safety Stock 0023',
   me2n:'จัดสรรพัสดุ', pr:'ข้อมูลจัดซื้อ', lt:'Lead Time Analysis',
   queue:'จองคิวเบิก-จ่าย', borrow:'ยืมพัสดุ',
@@ -3151,6 +3182,7 @@ function switchTab(id){
   }
   if(id==='concrete'){ buildConcreteData(); renderConcrete(); }
   if(id==='mb51'){ renderMb51(); }
+  if(id==='oldnew'){ renderOldNew(); }
   if(id==='queue'){ if(!_queueLoaded){_queueLoaded=true;fetchQueue();}else{renderQueue();} }
   if(id==='ss21'){ if(!_ss21Loaded){_ss21Loaded=true;fetchSafetyStock('ss21');}else{renderSafetyStock('ss21');} }
   if(id==='ss23'){ if(!_ss23Loaded){_ss23Loaded=true;fetchSafetyStock('ss23');}else{renderSafetyStock('ss23');} }
@@ -3277,6 +3309,9 @@ function applyPerms(){
   if(!canEdit && window.prEditMode){ window.prEditMode=false; typeof renderPr==='function'&&renderPr(); }
 }
 
+// [v1.3] แอดมินที่ล็อกอินด้วยรหัสพนักงาน จัดการผู้ใช้ผ่าน Firebase ตาม Rules ได้เลย ไม่ต้องใช้ Google
+function _fbAdmin(){ return !!(window.currentUser && window.userPerms && window.userPerms.isAdmin); }
+
 // ══ Admin Panel ════════════════════════════════════════════════
 async function openAdminPanel(){
   document.getElementById('moTitle').textContent='⚙️ จัดการสิทธิ์ผู้ใช้งาน';
@@ -3284,7 +3319,7 @@ async function openAdminPanel(){
   document.getElementById('mo').classList.add('open');
   try{
     let users = [];
-    if(gAccessToken){
+    if(gAccessToken && !_fbAdmin()){ // [v1.3]
       // Google admin — ใช้ Firestore REST API พร้อม OAuth token
       const url = `https://firestore.googleapis.com/v1/projects/warehouse-kbv/databases/(default)/documents/users`;
       const res = await fetch(url, { headers:{ Authorization:'Bearer '+gAccessToken } });
@@ -3312,7 +3347,7 @@ async function openAdminPanel(){
           };
         });
       }
-    } else if(window.currentUser && window.userPerms?.isAdmin){
+    } else if(_fbAdmin()){
       users = await window.fbLoadPendingUsers();
     } else {
       showToast('กรุณา Login ด้วย Google เพื่อจัดการสิทธิ์', true);
@@ -3387,6 +3422,7 @@ function renderAdminPanel(users){
 
 async function firestoreUpdateUser(uid, fields){
   // fields = {fieldName: value, ...}
+  if(_fbAdmin()) return window.fbUpdateUserPerms(uid, fields); // [v1.3]
   const updateMask = Object.keys(fields).map(k=>`updateMask.fieldPaths=${k}`).join('&');
   const body = { fields:{} };
   Object.entries(fields).forEach(([k,v])=>{
@@ -3447,11 +3483,14 @@ async function deleteUser(uid, empId){
     // ลบ Firestore doc ก่อน
     await firestoreUpdateUser(uid, {status:'deleted'});
     // ลบ Firestore document จริงๆ โดยใช้ REST DELETE
-    const res = await fetch(
-      `https://firestore.googleapis.com/v1/projects/warehouse-kbv/databases/(default)/documents/users/${uid}`,
-      {method:'DELETE', headers:{Authorization:'Bearer '+gAccessToken}}
-    );
-    if(!res.ok && res.status!==404) throw new Error('Firestore delete failed: '+res.status);
+    if(_fbAdmin()) await window.fbDeleteUserDoc(uid); // [v1.3]
+    else {
+      const res = await fetch(
+        `https://firestore.googleapis.com/v1/projects/warehouse-kbv/databases/(default)/documents/users/${uid}`,
+        {method:'DELETE', headers:{Authorization:'Bearer '+gAccessToken}}
+      );
+      if(!res.ok && res.status!==404) throw new Error('Firestore delete failed: '+res.status);
+    }
     // หมายเหตุ: ลบ Firebase Auth user ต้องทำใน Firebase Console
     // (ต้องการ Admin SDK ซึ่งไม่สามารถทำใน client-side ได้)
     showToast('ลบข้อมูลสำเร็จ ✓ (กรุณาลบ Auth user ใน Firebase Console ด้วย)');
@@ -3461,7 +3500,7 @@ async function deleteUser(uid, empId){
 
 async function refreshAdminPanel(){
   let users;
-  if(gAccessToken){
+  if(gAccessToken && !_fbAdmin()){ // [v1.3]
     const res = await fetch(
       `https://firestore.googleapis.com/v1/projects/warehouse-kbv/databases/(default)/documents/users`,
       {headers:{Authorization:'Bearer '+gAccessToken}}
@@ -3938,6 +3977,7 @@ document.addEventListener('click',e=>{
 });
 
 function buildInvFilters(){
+  if(document.getElementById('tab-oldnew')?.classList.contains('active')) renderOldNew(); // [v1.3] ยอดเปลี่ยนตาม MB52
   const whs=new Set(), units=new Set(), batches=new Set();
   invData.forEach(r=>{
     if(r.warehouses) r.warehouses.split(',').forEach(w=>{ if(w.trim()) whs.add(w.trim()); });
@@ -6706,70 +6746,265 @@ var mb51Data=[], mb51Result=[], mb51Sort={col:'alert',dir:1}, mb51Page=1;
 var MB51_PS=30;
 window.mb51MonthsMap={};
 
-function handleMb51(event){
-  var file=event.target.files[0]; if(!file) return;
-  showToast('กำลังอ่าน MB51… ไฟล์ใหญ่อาจใช้เวลาสักครู่');
-  var reader=new FileReader();
-  reader.onload=function(e){
-    setTimeout(function(){
-      try{
-        var wb;
-        try {
-          wb=XLSX.read(e.target.result,{type:'array',cellDates:false,sheetStubs:false,WTF:false,dense:false}); // [v1.1] อ่านเป็นเลข ไม่ให้วันที่เลื่อน 1 วัน
-        } catch(readErr) {
-          // ถ้า read ปกติไม่ได้ ลอง option อื่น
-          try {
-            wb=XLSX.read(e.target.result,{type:'array',cellDates:false,sheetStubs:false,WTF:false});
-          } catch(readErr2) {
-            showToast('อ่านไฟล์ไม่ได้: '+readErr2.message+' — ลอง Save As .xlsx ใหม่จาก Excel',true);
-            return;
-          }
-        }
-        var ws=wb.Sheets[wb.SheetNames[0]];
-        if(!ws){showToast('ไม่พบ Sheet ในไฟล์ MB51',true);return;}
-        var ref=ws['!ref']; if(!ref){showToast('ไม่พบข้อมูลใน MB51 (Sheet ว่าง)',true);return;}
-        var range=XLSX.utils.decode_range(ref);
-        var hdr=[];
-        for(var c2=range.s.c;c2<=range.e.c;c2++){var addr=XLSX.utils.encode_cell({r:range.s.r,c:c2});var cell=ws[addr];hdr.push(cell?String(cell.v).trim():'');}
-        var colDate=hdr.indexOf('วันที่ผ่านรายการ'),colCode=hdr.indexOf('วัสดุ'),colName=hdr.indexOf('คำอธิบายวัสดุ');
-        // รองรับทั้ง format เก่า ('ปริมาณ') และ format ใหม่ ('ปริมาณในหน่วยบันทึก')
-        var colQty=hdr.indexOf('ปริมาณในหน่วยบันทึก');
-        if(colQty<0) colQty=hdr.indexOf('ปริมาณ');
-        // รองรับทั้ง format เก่า ('จนง.ของสง.ใน ปท.') และ format ใหม่ (ไม่มี)
-        var colVal=hdr.indexOf('จนง.ของสง.ใน ปท.');
-        var colMvType=hdr.indexOf('ประเภทการเคลื่อนย้าย');
-        // คอลัม batch ใหม่
-        var colBatch=hdr.indexOf('แบทช์');
-        if(colCode<0||colMvType<0||colQty<0){showToast('ไม่พบคอลัมที่ต้องการ (พบ: '+hdr.slice(0,5).join(', ')+')',true);return;}
-        var parsed=[];
-        for(var ri=range.s.r+1;ri<=range.e.r;ri++){
-          var cCell=ws[XLSX.utils.encode_cell({r:ri,c:colCode})]; if(!cCell) continue;
-          var codeRaw=String(cCell.v||'').replace(/-/g,'').trim(); if(!codeRaw) continue;
-          var mvCell=ws[XLSX.utils.encode_cell({r:ri,c:colMvType})];
-          var mvType=mvCell?parseInt(mvCell.v)||0:0;
-          var qCell=ws[XLSX.utils.encode_cell({r:ri,c:colQty})];
-          var qty=qCell?parseFloat(qCell.v)||0:0;
-          var vCell=ws[XLSX.utils.encode_cell({r:ri,c:colVal})];
-          var val=vCell?parseFloat(vCell.v)||0:0;
-          var nCell=ws[XLSX.utils.encode_cell({r:ri,c:colName})];
-          var dCell=ws[XLSX.utils.encode_cell({r:ri,c:colDate})];
-          var d=null;
-          if(dCell){if(dCell.t==='d')d=new Date(dCell.v);else if(typeof dCell.v==='number'&&dCell.v>40000)d=new Date((dCell.v-25569)*86400*1000);}
-          var batchRaw=colBatch>=0?(ws[XLSX.utils.encode_cell({r:ri,c:colBatch})]?String(ws[XLSX.utils.encode_cell({r:ri,c:colBatch})].v||'').trim():''):'';
-          parsed.push({code:codeRaw,name:nCell?String(nCell.v||'').trim():'',qty:qty,mvType:mvType,value:val,date:d,batch:batchRaw});
-        }
-        mb51Data=parsed;
-        setTimeout(function(){
-          processMb51();
-          var lbl=document.getElementById('mb51Label');if(lbl)lbl.textContent='MB51 ✓ ('+mb51Data.length+')';
-          showToast('โหลด MB51 สำเร็จ '+mb51Data.length+' รายการ');
-          saveMb51Cloud();
-        },20);
-      }catch(err){showToast('อ่าน MB51 ไม่สำเร็จ: '+err.message,true);console.error('MB51',err);}
-      event.target.value='';
-    },50);
+// ══ [v1.3] MB51 หลายไฟล์ + หักรายการคืน + เฉลี่ย 12 เดือน ═══════
+// mb51_hist บน cloud เก็บยอดรายวันต่อรหัส+แบทช์ (โหลดเฉพาะตอนอัปโหลด) เพื่อให้เพิ่มไฟล์ทีละปีได้
+var MB51_ISSUE={261:1,281:1,351:1}, MB51_RETURN={262:1,282:1,352:1};
+var MB51_DAY=86400000;
+window._mb51Meta=null;
+
+function _mb51DayStr(day){var u=new Date(day*MB51_DAY);return String(u.getUTCDate()).padStart(2,'0')+'/'+String(u.getUTCMonth()+1).padStart(2,'0')+'/'+u.getUTCFullYear();}
+function _mb51Num(v){return typeof v==='number'?v:(parseFloat(String(v==null?'':v).replace(/,/g,''))||0);}
+function _mb51Wait(){return new Promise(function(r){setTimeout(r,30);});}
+
+function _mb51ReadFile(file){
+  return new Promise(function(resolve,reject){
+    var rd=new FileReader();
+    rd.onerror=function(){reject(new Error('เปิดไฟล์ '+file.name+' ไม่ได้'));};
+    rd.onload=function(e){resolve(e.target.result);};
+    rd.readAsArrayBuffer(file);
+  });
+}
+
+// อ่าน 1 ไฟล์ → แถวดิบแบบย่อ (day = จำนวนวันนับจาก 1/1/1970)
+function _mb51Parse(buf,fname){
+  // อ่านวันที่เป็นตัวเลข (ไม่ให้เลื่อน 1 วัน) และอ่านแบบ dense เพื่อลดหน่วยความจำ
+  var wb=XLSX.read(buf,{type:'array',cellDates:false,sheetStubs:false,dense:true,cellFormula:false,cellHTML:false,cellText:false,sheets:0});
+  var ws=wb.Sheets[wb.SheetNames[0]];
+  if(!ws||!ws['!ref']) throw new Error(fname+': ไม่พบข้อมูลใน Sheet แรก');
+  var range=XLSX.utils.decode_range(ws['!ref']);
+  var at=function(r,c){if(c<0)return undefined;var row=ws[r],cell=row&&row[c];return cell?cell.v:undefined;};
+  var hdr=[];
+  for(var c=0;c<=range.e.c;c++){var hv=at(range.s.r,c);hdr.push(hv==null?'':String(hv).trim());}
+  var find=function(names){for(var i=0;i<names.length;i++){var x=hdr.indexOf(names[i]);if(x>=0)return x;}return -1;};
+  var cDate=find(['วันที่ผ่านรายการ']),cCode=find(['วัสดุ']),cName=find(['คำอธิบายวัสดุ']),
+      cQty=find(['ปริมาณในหน่วยบันทึก','ปริมาณ']),cVal=find(['จนง.ของสง.ใน ปท.']),
+      cMv=find(['ประเภทการเคลื่อนย้าย']),cBatch=find(['แบทช์']),
+      cDoc=find(['เอกสารวัสดุ','เลขที่เอกสารวัสดุ','เอกสารพัสดุ','Material Document']);
+  var miss=[];
+  if(cCode<0)miss.push('วัสดุ'); if(cMv<0)miss.push('ประเภทการเคลื่อนย้าย');
+  if(cQty<0)miss.push('ปริมาณในหน่วยบันทึก'); if(cDate<0)miss.push('วันที่ผ่านรายการ');
+  if(miss.length) throw new Error(fname+': ไม่พบคอลัมน์ '+miss.join(', '));
+  var out={name:fname,rows:[],min:Infinity,max:-Infinity,noDate:0,hasDoc:cDoc>=0,issue:0,ret:0,other:0};
+  var dayCache=new Map();
+  var toDay=function(v){
+    if(dayCache.has(v)) return dayCache.get(v);
+    var p=_xlDate(v).str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    var d=p&&+p[3]>=2000&&+p[3]<=2100?Math.round(Date.UTC(+p[3],+p[2]-1,+p[1])/MB51_DAY):null;
+    dayCache.set(v,d); return d;
   };
-  reader.readAsArrayBuffer(file);
+  for(var r=range.s.r+1;r<=range.e.r;r++){
+    var rawCode=at(r,cCode); if(rawCode==null||rawCode==='') continue;
+    var code=String(rawCode).replace(/-/g,'').trim(); if(!code) continue;
+    var day=toDay(at(r,cDate));
+    if(day===null){out.noDate++;continue;}
+    var mv=parseInt(at(r,cMv))||0, b=at(r,cBatch), n=at(r,cName);
+    if(MB51_ISSUE[mv])out.issue++; else if(MB51_RETURN[mv])out.ret++; else out.other++;
+    if(day<out.min)out.min=day; if(day>out.max)out.max=day;
+    out.rows.push({code:code,name:n==null?'':String(n).trim(),batch:b==null?'':String(b).trim(),day:day,mv:mv,
+      qty:_mb51Num(at(r,cQty)),val:_mb51Num(at(r,cVal)),doc:cDoc>=0?String(at(r,cDoc)||''):''});
+  }
+  if(!out.rows.length) throw new Error(fname+': '+(out.noDate?'อ่านวันที่ผ่านรายการไม่ได้ทั้งไฟล์':'ไม่มีรายการ'));
+  return out;
+}
+
+// รวมหลายไฟล์ในรอบเดียวกัน: แถวเหมือนกันทุกช่องที่อยู่คนละไฟล์ = รายการซ้ำ
+// แถวเหมือนกันภายในไฟล์เดียวถือเป็นคนละรายการจริง จึงไม่ตัด
+function _mb51MergeFiles(files){
+  var hist={names:{},keys:{},ranges:files.map(function(f){return [f.min,f.max];})}, seen=new Map(), dup=0;
+  var useDoc=files.every(function(f){return f.hasDoc;});
+  files.forEach(function(f){
+    var own=files.length>1?new Map():null;
+    f.rows.forEach(function(r){
+      if(own){
+        var k=[r.code,r.batch,r.day,r.mv,r.qty,r.val,useDoc?r.doc:''].join('|');
+        var n=(own.get(k)||0)+1; own.set(k,n);
+        if(n<=(seen.get(k)||0)){dup++;return;}
+      }
+      if(r.name&&!hist.names[r.code])hist.names[r.code]=r.name;
+      var key=r.code+'||'+r.batch, days=hist.keys[key]||(hist.keys[key]={});
+      var isI=MB51_ISSUE[r.mv], isR=MB51_RETURN[r.mv];
+      if(!isI&&!isR) return; // เก็บรหัสไว้ แต่ไม่นับยอด
+      var e=days[r.day]||(days[r.day]=[0,0,0]);
+      if(isI){e[0]+=Math.abs(r.qty);e[2]+=Math.abs(r.val);} else {e[1]+=Math.abs(r.qty);e[2]-=Math.abs(r.val);}
+    });
+    if(own) own.forEach(function(n,k){if(n>(seen.get(k)||0))seen.set(k,n);});
+  });
+  hist.dup=dup;
+  return hist;
+}
+
+// รวมกับข้อมูลเดิมบน cloud: ช่วงวันที่ที่อยู่ในไฟล์ใหม่ใช้ไฟล์ใหม่แทน ช่วงอื่นคงเดิม
+function _mb51MergeBase(base,add){
+  var inNew=function(day){return add.ranges.some(function(r){return day>=r[0]&&day<=r[1];});};
+  var out={names:Object.assign({},base.names,add.names),keys:{},ranges:base.ranges.concat(add.ranges),replaced:0,added:0};
+  Object.keys(base.keys).forEach(function(k){
+    var d=out.keys[k]={};
+    Object.keys(base.keys[k]).forEach(function(day){if(inNew(+day))out.replaced++; else d[day]=base.keys[k][day];});
+  });
+  Object.keys(add.keys).forEach(function(k){
+    var d=out.keys[k]||(out.keys[k]={});
+    Object.keys(add.keys[k]).forEach(function(day){d[day]=add.keys[k][day];out.added++;});
+  });
+  return out;
+}
+
+// ช่วงที่ขาดเกิน 31 วัน → [[จาก,ถึง],…]
+function _mb51Gaps(ranges){
+  var s=ranges.slice().sort(function(a,b){return a[0]-b[0];}),end=s[0][1],gaps=[];
+  s.forEach(function(r){if(r[0]-end>31)gaps.push([end+1,r[0]-1]);if(r[1]>end)end=r[1];});
+  return gaps;
+}
+
+function _mb51Compute(hist){
+  var from=Math.min.apply(null,hist.ranges.map(function(r){return r[0];})),to=Math.max.apply(null,hist.ranges.map(function(r){return r[1];}));
+  var span=Math.max(1,(to-from)/30.44), m12=Math.min(12,span), today=Date.now(), result=[];
+  Object.keys(hist.keys).forEach(function(key){
+    var i=key.indexOf('||'),code=key.slice(0,i),batch=key.slice(i+2),days=hist.keys[key];
+    var net=0,n12=0,val=0,last=0;
+    Object.keys(days).forEach(function(d){
+      var e=days[d]; d=+d; net+=e[0]-e[1]; val+=e[2];
+      if(d>to-365)n12+=e[0]-e[1];
+      if(e[0]>0&&d>last)last=d;
+    });
+    if(span<12)n12=net;
+    result.push({code:code,name:hist.names[code]||nameMap[code]||'',batch:batch,liveStock:0,liveValue:0,warehouses:'',
+      avgMonthlyUsage:Math.max(0,Math.round(net/span*100)/100),avg12:Math.max(0,Math.round(n12/m12*100)/100),
+      lastIssueDate:last?new Date(last*MB51_DAY):null,daysSinceLastIssue:last?Math.floor((today-last*MB51_DAY)/MB51_DAY):null,
+      totalIssueQty:Math.max(0,Math.round(net)),netQty:Math.round(net),totalIssueVal:Math.max(0,val),alert:'normal',spanMonths:span});
+  });
+  window._mb51SpanMonths=span;
+  window._mb51Meta={from:from,to:to,span:span,gaps:_mb51Gaps(hist.ranges),v:13};
+  return result;
+}
+
+// ค่าเฉลี่ยต่อรหัส (รวมทุกแบทช์) ให้หน้าสินค้าคงคลังและแนะนำจัดซื้อใช้
+function _mb51BuildMaps(){
+  window.mb51MonthsMap={};
+  var stk={},qty={};
+  mb51Result.forEach(function(r){
+    window.mb51MonthsMap[r.code+'||'+r.batch]={avg:r.avgMonthlyUsage,ml:r.liveMonthsLeft};
+    if(!(r.code in stk)){stk[r.code]=0;qty[r.code]=0;}
+    stk[r.code]+=r.liveStock||0;
+    qty[r.code]+=(r.netQty!==undefined?r.netQty:r.totalIssueQty)||0; // คืนเข้าคนละแบทช์ก็หักได้
+  });
+  var span=mb51Result.length?(mb51Result[0].spanMonths||6):6;
+  Object.keys(stk).forEach(function(c){
+    var avg=Math.max(0,Math.round(qty[c]/span*100)/100);
+    window.mb51MonthsMap[c]={avg:avg,ml:avg>0&&stk[c]>0?Math.round(stk[c]/avg*10)/10:(stk[c]<=0?0:null)};
+  });
+}
+
+// ── cloud: เขียนลงชุดสำรอง (a/b) ก่อน แล้วค่อยสลับ ถ้าเน็ตหลุดกลางทาง ชุดเดิมยังใช้ได้ ──
+async function _mb51SaveHist(hist){
+  var old=await window.fbLoad('mb51_hist_meta');
+  var slot=old&&old.slot==='a'?'b':'a', id=String(Date.now()), parts=[], cur={}, size=0;
+  Object.keys(hist.keys).forEach(function(k){
+    var flat=[],d=hist.keys[k];
+    Object.keys(d).forEach(function(day){flat.push(+day,Math.round(d[day][0]*1000)/1000,Math.round(d[day][1]*1000)/1000,Math.round(d[day][2]*100)/100);});
+    cur[k]=flat; size+=k.length+flat.length*6;
+    if(size>1500000){parts.push(cur);cur={};size=0;}
+  });
+  parts.push(cur);
+  for(var i=0;i<parts.length;i++) if(await window.fbSave('mb51_hist_'+slot+'_'+i,{id:id,k:parts[i]})!==true) return false;
+  return await window.fbSave('mb51_hist_meta',{id:id,slot:slot,parts:parts.length,ranges:hist.ranges,names:hist.names})===true;
+}
+async function _mb51LoadHist(){
+  if(!window.fbLoad) return null;
+  var m=await window.fbLoad('mb51_hist_meta');
+  if(!m){
+    if(window._mb51Meta) throw new Error('โหลดประวัติ MB51 เดิมไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่');
+    return null;
+  }
+  var hist={names:m.names||{},keys:{},ranges:m.ranges};
+  for(var i=0;i<m.parts;i++){
+    var p=await window.fbLoad('mb51_hist_'+m.slot+'_'+i);
+    if(!p||p.id!==m.id) throw new Error('ประวัติ MB51 เดิมบน cloud โหลดได้ไม่ครบ ลองใหม่อีกครั้ง');
+    Object.keys(p.k).forEach(function(k){
+      var a=p.k[k],d=hist.keys[k]={};
+      for(var j=0;j<a.length;j+=4)d[a[j]]=[a[j+1],a[j+2],a[j+3]];
+    });
+  }
+  return hist;
+}
+
+// ── กล่องสรุปก่อนบันทึก (ใช้ร่วมกับรหัสเก่า-ใหม่) ──
+function closeV13Mo(){document.getElementById('v13Mo').classList.remove('open');}
+function _v13Mo(title,html,buttons){
+  document.getElementById('v13MoTitle').textContent=title;
+  document.getElementById('v13MoBody').innerHTML=html;
+  var bar=document.createElement('div');
+  bar.style.cssText='display:flex;gap:10px;flex-wrap:wrap;margin-top:16px';
+  buttons.forEach(function(b){
+    var el=document.createElement('button');
+    el.className='btn btn-ghost'; el.textContent=b.label;
+    if(b.main)el.style.cssText='background:var(--accent);color:var(--surface);border-color:var(--accent)';
+    el.addEventListener('click',function(){closeV13Mo();if(b.fn)b.fn();});
+    bar.appendChild(el);
+  });
+  if(buttons.length)document.getElementById('v13MoBody').appendChild(bar);
+  document.getElementById('v13Mo').classList.add('open');
+}
+function _v13Warn(list){
+  return list.map(function(w){return '<div style="margin-top:8px;padding:8px 12px;border-radius:8px;background:rgba(230,81,0,.08);color:var(--accent3);font-size:.85rem">⚠ '+_h(w)+'</div>';}).join('');
+}
+
+async function handleMb51(event){
+  var list=Array.from(event.target.files||[]); event.target.value='';
+  if(!list.length) return;
+  try{
+    var files=[];
+    for(var i=0;i<list.length;i++){
+      _v13Mo('กำลังอ่าน MB51','<div>ไฟล์ '+(i+1)+' / '+list.length+': '+_h(list[i].name)+'</div><div style="color:var(--muted);font-size:.85rem;margin-top:6px">ไฟล์ใหญ่อาจค้างสักครู่ อย่าเพิ่งปิดหน้านี้</div>',[]);
+      await _mb51Wait();
+      try{ files.push(_mb51Parse(await _mb51ReadFile(list[i]),list[i].name)); }
+      catch(e){ throw new Error(e.message.indexOf(list[i].name)>=0?e.message:list[i].name+': '+e.message); }
+    }
+    files.sort(function(a,b){return a.min-b.min;});
+    var add=_mb51MergeFiles(files), base=null, baseErr='';
+    try{ base=await _mb51LoadHist(); }catch(e){ baseErr=e.message; }
+    var merged=base?_mb51MergeBase(base,add):null;
+    _mb51Confirm(files,add,base,merged,baseErr);
+  }catch(err){
+    console.error('MB51',err);
+    _v13Mo('อ่าน MB51 ไม่สำเร็จ','<div>'+_h(err.message)+'</div><div style="color:var(--muted);font-size:.85rem;margin-top:6px">ยังไม่มีข้อมูลใดถูกเปลี่ยน</div>',[{label:'ปิด'}]);
+  }
+}
+
+function _mb51Confirm(files,add,base,merged,baseErr){
+  var sum=function(k){return files.reduce(function(a,f){return a+f[k];},0);}, warns=[], n=function(x){return x.toLocaleString();};
+  var rows=files.reduce(function(a,f){return a+f.rows.length;},0);
+  var rg=function(rs){return _mb51DayStr(Math.min.apply(null,rs.map(function(r){return r[0];})))+' – '+_mb51DayStr(Math.max.apply(null,rs.map(function(r){return r[1];})));};
+  if(baseErr) warns.push(baseErr+' ถ้าบันทึกตอนนี้จะแทนข้อมูลเดิมทั้งหมด');
+  if(sum('noDate')) warns.push(n(sum('noDate'))+' แถวอ่านวันที่ไม่ได้ จึงไม่ถูกนับ');
+  if(!sum('ret')) warns.push('ไม่พบรายการคืน (262/282/352) ในไฟล์ ตรวจว่าตอนส่งออกจาก SAP ไม่ได้กรองออก');
+  if(!sum('other')) warns.push('ไฟล์มีเฉพาะรายการเบิก/คืน พัสดุที่รับเข้าแต่ไม่เคยเบิกจะไม่ขึ้นใน Dead Stock');
+  _mb51Gaps((merged||add).ranges).forEach(function(g){warns.push('ไม่มีข้อมูลช่วง '+_mb51DayStr(g[0])+' – '+_mb51DayStr(g[1])+(merged?' (นับรวมข้อมูลเดิมแล้ว)':'')+' ค่าเฉลี่ยจะต่ำกว่าจริง');});
+  if(merged&&merged.replaced>20&&merged.added<merged.replaced*0.5) warns.push('ไฟล์ใหม่มีรายการน้อยกว่าข้อมูลเดิมในช่วงวันที่เดียวกันมาก ตรวจว่าไฟล์ไม่ได้กรองไว้ก่อนเลือกรวม');
+  if(!base&&!baseErr&&mb51Result.length) warns.push('ข้อมูล MB51 เดิมเป็นแบบสรุป รวมต่อไม่ได้ ไฟล์ชุดนี้จะแทนข้อมูลเดิมทั้งหมด');
+  var td='padding:5px 8px;border-bottom:1px solid var(--border)';
+  var html='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.85rem"><tr><th style="'+td+';text-align:left">ไฟล์</th><th style="'+td+';text-align:right">แถว</th><th style="'+td+';text-align:left">ช่วงวันที่</th></tr>'
+    +files.map(function(f){return '<tr><td style="'+td+'">'+_h(f.name)+'</td><td style="'+td+';text-align:right">'+n(f.rows.length)+'</td><td style="'+td+';white-space:nowrap">'+_mb51DayStr(f.min)+' – '+_mb51DayStr(f.max)+'</td></tr>';}).join('')+'</table></div>'
+    +'<div style="margin-top:12px;line-height:1.8;font-size:.9rem">รวม <b>'+n(rows)+'</b> แถว · ตัดรายการซ้ำระหว่างไฟล์ <b>'+n(add.dup)+'</b> แถว<br>เบิก (261/281/351) '+n(sum('issue'))+' แถว · คืน (262/282/352) '+n(sum('ret'))+' แถว · อื่น ๆ '+n(sum('other'))+' แถว'
+    +(base?'<br>ข้อมูลเดิมบน cloud: '+rg(base.ranges):'')+'</div>'
+    +_v13Warn(warns)
+    +(base?'<div style="margin-top:12px;font-size:.85rem;color:var(--muted)"><b>รวม:</b> ช่วงวันที่ที่อยู่ในไฟล์ใหม่ใช้ไฟล์ใหม่แทน ช่วงอื่นคงเดิม<br><b>แทนทั้งหมด:</b> ใช้เฉพาะไฟล์ที่เลือกครั้งนี้</div>':'');
+  var b=[];
+  if(merged)b.push({label:'รวมกับข้อมูลเดิม',main:true,fn:function(){_mb51Apply(merged);}});
+  b.push({label:base||baseErr||mb51Result.length?'แทนทั้งหมด':'บันทึก',main:!merged,fn:function(){_mb51Apply(add);}});
+  b.push({label:'ยกเลิก'});
+  _v13Mo('ตรวจก่อนบันทึก MB51',html,b);
+}
+
+function _mb51Apply(hist){
+  mb51Result=_mb51Compute(hist);
+  _refreshMb51Status(); _mb51BuildMaps();
+  buildMsList('mb51Batch',[...new Set(invData.map(function(r){return r.batch===undefined?'':r.batch;}))]);
+  buildInvFilters(); renderInv(); renderMb51();
+  var lbl=document.getElementById('mb51Label');if(lbl)lbl.textContent='MB51 ✓ ('+mb51Result.length+')';
+  showToast('คำนวณ MB51 แล้ว '+mb51Result.length.toLocaleString()+' รายการ กำลังบันทึก…');
+  if(!window.fbSave) return;
+  // ประวัติรายวันก่อน แล้วค่อยผลสรุป ขึ้นสำเร็จเมื่อได้ครบทั้งสองส่วน
+  return _cloudSave('MB51',[_mb51SaveHist(hist).then(function(ok){return ok?saveMb51Cloud():false;})]);
 }
 
 // [v1.1] คำนวณสต็อกและสถานะ MB51 จุดเดียว — ใช้ทั้งตอนอัปโหลด โหลดจาก cloud และเมื่อ MB52/ZMB25 เปลี่ยน
@@ -6790,76 +7025,11 @@ function _refreshMb51Status(){
   });
 }
 
-function processMb51(){
-  var today=new Date(),minTime=Infinity,maxTime=-Infinity;
-  for(var i=0;i<mb51Data.length;i++){var d=mb51Data[i].date;if(d){var t=d.getTime();if(t<minTime)minTime=t;if(t>maxTime)maxTime=t;}}
-  var spanMonths=minTime!==Infinity?Math.max(1,(maxTime-minTime)/(1000*60*60*24*30.44)):12;
-  window._mb51SpanMonths=spanMonths;
-  // group ตาม code+batch (ถ้าไฟล์มี batch) หรือ code อย่างเดียว
-  var hasBatch=mb51Data.length>0&&mb51Data[0].batch!==undefined;
-  var codeMap={};
-  for(var i=0;i<mb51Data.length;i++){
-    var r=mb51Data[i],mv=r.mvType;
-    var bk=hasBatch?(r.batch||''):''; // batch key
-    var key=r.code+'||'+bk;
-    if(!codeMap[key])codeMap[key]={code:r.code,batch:bk,name:r.name,totalIssueQty:0,totalIssueVal:0,lastIssueTime:0};
-    var c=codeMap[key]; if(!c.name&&r.name)c.name=r.name;
-    if(mv===281||mv===261||mv===351){c.totalIssueQty+=Math.abs(r.qty);c.totalIssueVal+=Math.abs(r.value);if(r.date&&r.date.getTime()>c.lastIssueTime)c.lastIssueTime=r.date.getTime();}
-  }
-  var todayTime=today.getTime(),result=[];
-  // สร้าง invData lookup: code+batch → {stock, value, warehouses}
-  var invLookup={};
-  for(var i=0;i<invData.length;i++){
-    var inv=invData[i];
-    var lk=inv.code+'||'+(inv.batch||'');
-    invLookup[lk]={stock:inv.stock||0,value:inv.value||0,warehouses:inv.warehouses||''};
-  }
-  for(var key in codeMap){
-    var c=codeMap[key];
-    var avg=Math.round((c.totalIssueQty/spanMonths)*100)/100;
-    var lastDate=c.lastIssueTime>0?new Date(c.lastIssueTime):null;
-    var days=lastDate?Math.floor((todayTime-c.lastIssueTime)/(1000*60*60*24)):null;
-    // ดึง stock จาก invData ตาม code+batch
-    var invKey=c.code+'||'+c.batch;
-    var invRow=invLookup[invKey]||{stock:0,value:0,warehouses:''};
-    result.push({code:c.code,name:c.name||nameMap[c.code]||'',batch:c.batch,
-      liveStock:invRow.stock,liveValue:invRow.value,warehouses:invRow.warehouses,
-      avgMonthlyUsage:avg,lastIssueDate:lastDate,daysSinceLastIssue:days,
-      totalIssueQty:Math.round(c.totalIssueQty),totalIssueVal:c.totalIssueVal,
-      alert:'normal',spanMonths:spanMonths});
-  }
-  mb51Result=result;
-  _refreshMb51Status();
-  // เก็บ avgMonthlyUsage และ liveMonthsLeft จาก MB51 เพื่อให้ MB52 ดึงไปแสดงตรงๆ
-  window.mb51MonthsMap={};
-  // เก็บ sum liveStock และ sum totalIssueQty per code เพื่อคำนวณ code-level monthsLeft
-  var _codeStockSum={}, _codeQtySum={};
-  for(var i=0;i<mb51Result.length;i++){
-    var _mr=mb51Result[i];
-    // batch-level: เก็บ liveMonthsLeft จาก MB51 โดยตรง
-    var _mk=_mr.code+'||'+_mr.batch;
-    window.mb51MonthsMap[_mk]={avg:_mr.avgMonthlyUsage, ml:_mr.liveMonthsLeft};
-    if(!_codeStockSum[_mr.code]){_codeStockSum[_mr.code]=0; _codeQtySum[_mr.code]=0;}
-    _codeStockSum[_mr.code]+=_mr.liveStock||0;
-    _codeQtySum[_mr.code]+=_mr.totalIssueQty||0;
-  }
-  var _span=mb51Result.length>0?(mb51Result[0].spanMonths||6):6;
-  for(var _ck in _codeStockSum){
-    var _codeAvg=Math.round((_codeQtySum[_ck]/_span)*100)/100;
-    var _codeML=_codeAvg>0&&_codeStockSum[_ck]>0 ? Math.round((_codeStockSum[_ck]/_codeAvg)*10)/10 : (_codeStockSum[_ck]<=0?0:null);
-    window.mb51MonthsMap[_ck]={avg:_codeAvg, ml:_codeML};
-  }
-  // populate mb51Batch dropdown using buildMsList system
-  var mb51Batches=[...new Set(invData.map(function(r){return r.batch===undefined?'':r.batch;}))];
-  buildMsList('mb51Batch', mb51Batches);
-  setTimeout(function(){buildInvFilters();renderInv();renderMb51();},0);
-}
-
+// [v1.3] เก็บผลสรุปต่อรหัส คืนค่า true เมื่อบันทึกได้จริง
 function saveMb51Cloud(){
-  if(!window.fbSave||!mb51Result.length)return;
-  var saveData=[];
-  for(var i=0;i<mb51Result.length;i++){var r=mb51Result[i];saveData.push({code:r.code,batch:r.batch||'',name:r.name,avgMonthlyUsage:r.avgMonthlyUsage,daysSinceLastIssue:r.daysSinceLastIssue,lastIssueDate:r.lastIssueDate?r.lastIssueDate.toISOString():null,alert:r.alert,totalIssueQty:r.totalIssueQty,totalIssueVal:r.totalIssueVal,spanMonths:r.spanMonths});}
-  _cloudSave('MB51', [window.fbSave('mb51',saveData)]);
+  var saveData=mb51Result.map(function(r){return {code:r.code,batch:r.batch||'',name:r.name,avgMonthlyUsage:r.avgMonthlyUsage,avg12:r.avg12,netQty:r.netQty,daysSinceLastIssue:r.daysSinceLastIssue,lastIssueDate:r.lastIssueDate?r.lastIssueDate.toISOString():null,alert:r.alert,totalIssueQty:r.totalIssueQty,totalIssueVal:r.totalIssueVal,spanMonths:r.spanMonths};});
+  if(saveData.length) saveData[0].meta=window._mb51Meta;
+  return window.fbSave('mb51',saveData);
 }
 
 function _calcTotalMb52Value(){
@@ -6909,7 +7079,23 @@ function filteredMb51(){
   return res;
 }
 
+// [v1.3] ลูกศรเมื่อ 12 เดือนล่าสุดต่างจากทั้งช่วงตั้งแต่ 25%
+function _mb51Avg12Html(r){
+  if(r.avg12===undefined||r.avg12===null) return '–';
+  var a=r.avgMonthlyUsage,d=a>0?(r.avg12-a)/a:0;
+  return r.avg12.toLocaleString(undefined,{maximumFractionDigits:1})+(d>=.25?' <span title="ใช้มากขึ้น" style="color:var(--accent2)">▲</span>':d<=-.25?' <span title="ใช้น้อยลง" style="color:var(--blue)">▼</span>':'');
+}
+function _mb51InfoText(){
+  var m=window._mb51Meta;
+  if(!mb51Result.length) return '';
+  if(!m) return 'ข้อมูล MB51 ชุดนี้อัปก่อน v1.3 ยังไม่หักรายการคืน และไม่มีค่าเฉลี่ย 12 เดือน ต้องอัปโหลด MB51 ใหม่';
+  return 'ข้อมูล MB51 '+_mb51DayStr(m.from)+' – '+_mb51DayStr(m.to)+' ('+m.span.toFixed(1)+' เดือน) · หักรายการคืน 262/282/352 แล้ว · '
+    +(m.span<12?'ข้อมูลไม่ถึง 12 เดือน ค่าเฉลี่ยทั้งสองช่องจึงเท่ากัน':'12 เดือนล่าสุดนับย้อนจาก '+_mb51DayStr(m.to))
+    +' · "ใช้ได้ (เดือน)" คิดจากค่าเฉลี่ยทั้งช่วง'
+    +(m.gaps||[]).map(function(g){return ' · ⚠ ไม่มีข้อมูล '+_mb51DayStr(g[0])+' – '+_mb51DayStr(g[1]);}).join('');
+}
 function renderMb51(){
+  var _inf=document.getElementById('mb51Info'); if(_inf)_inf.textContent=_mb51InfoText();
   var rows=filteredMb51(),total=rows.length,pages=Math.max(1,Math.ceil(total/MB51_PS));
   if(mb51Page>pages)mb51Page=pages;
   var sl=rows.slice((mb51Page-1)*MB51_PS,mb51Page*MB51_PS);
@@ -6996,6 +7182,7 @@ function renderMb51(){
       +'<td class="mono" style="text-align:right;color:var(--muted);font-size:.8rem">'+(liveVal>0?liveVal.toLocaleString('th-TH',{maximumFractionDigits:0}):'–')+'</td>'
       +'<td class="mono" style="text-align:right;color:'+(r.valuePct>=5?'var(--accent2)':r.valuePct>=1?'var(--accent3)':'var(--muted)')+';font-size:.8rem;font-weight:'+(r.valuePct>=1?'700':'400')+'">'+(r.valuePct>0?r.valuePct.toFixed(2)+'%':'–')+'</td>'
       +'<td class="mono" style="text-align:right;color:var(--accent3)">'+r.avgMonthlyUsage.toLocaleString(undefined,{maximumFractionDigits:1})+'</td>'
+      +'<td class="mono" style="text-align:right;color:var(--accent3)">'+_mb51Avg12Html(r)+'</td>' // [v1.3]
       +'<td class="mono" style="text-align:right;color:'+mlc+';font-weight:700">'+mlt+'</td>'
       +'<td class="mono" style="text-align:right;color:'+trc+'">'+(liveTR!==null?liveTR.toLocaleString(undefined,{maximumFractionDigits:2})+'x':'–')+'</td>'
       +'<td class="mono" style="font-size:.75rem;color:'+dc2+'">'+ds+'</td>'
@@ -7003,7 +7190,7 @@ function renderMb51(){
       +'<td>'+ab+'</td>'
       +'</tr>';
   }
-  bd.innerHTML=html||'<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--muted)">'+(mb51Data.length?'ไม่พบข้อมูล':'กรุณาอัปโหลดไฟล์ MB51 ก่อนครับ')+'</td></tr>';
+  bd.innerHTML=html||'<tr><td colspan="13" style="text-align:center;padding:24px;color:var(--muted)">'+(mb51Result.length?'ไม่พบข้อมูล':'กรุณาอัปโหลดไฟล์ MB51 ก่อนครับ')+'</td></tr>';
   renderPag('mb51Pi','mb51Pbtns',mb51Page,pages,total,function(p){mb51Page=p;renderMb51();});
   document.querySelectorAll('th[data-tbl="mb51"]').forEach(function(th){
     th.classList.toggle('sorted',th.dataset.col===mb51Sort.col);
@@ -7014,9 +7201,9 @@ function renderMb51(){
 
 function exportMb51CSV(){
   var rows=filteredMb51();
-  var hdr=['รหัสวัสดุ','ชื่อวัสดุ','คงคลัง','มูลค่าคงคลัง','% มูลค่า','ค่าเฉลี่ยใช้/เดือน','ใช้ได้ (เดือน)','Turnover','วันที่ไม่เคลื่อนไหว','เบิกล่าสุด','สถานะ'];
+  var hdr=['รหัสวัสดุ','ชื่อวัสดุ','คงคลัง','มูลค่าคงคลัง','% มูลค่า','เฉลี่ยใช้/เดือน (ทั้งช่วง)','เฉลี่ยใช้/เดือน (12 เดือนล่าสุด)','ใช้ได้ (เดือน)','Turnover','วันที่ไม่เคลื่อนไหว','เบิกล่าสุด','สถานะ'];
   var data=[];
-  for(var i=0;i<rows.length;i++){var r=rows[i];var ld=r.lastIssueDate?(String(r.lastIssueDate.getDate()).padStart(2,'0')+'/'+(String(r.lastIssueDate.getMonth()+1).padStart(2,'0'))+'/'+r.lastIssueDate.getFullYear()):'';data.push([r.code,r.name,r.liveStock,r.liveValue,r.valuePct,r.avgMonthlyUsage,r.liveMonthsLeft,r.liveTurnover,r.daysSinceLastIssue,ld,r.alert]);}
+  for(var i=0;i<rows.length;i++){var r=rows[i];var ld=r.lastIssueDate?(String(r.lastIssueDate.getDate()).padStart(2,'0')+'/'+(String(r.lastIssueDate.getMonth()+1).padStart(2,'0'))+'/'+r.lastIssueDate.getFullYear()):'';data.push([r.code,r.name,r.liveStock,r.liveValue,r.valuePct,r.avgMonthlyUsage,r.avg12==null?'':String(r.avg12),r.liveMonthsLeft,r.liveTurnover,r.daysSinceLastIssue,ld,r.alert]);}
   dlCSV([hdr].concat(data),'mb51_movement.csv');
 }
 
@@ -7030,6 +7217,7 @@ window.loadMb51Cloud=async function(){
     mb51Data=[];
     var spanMonths=raw[0].spanMonths||12;
     window._mb51SpanMonths=spanMonths;
+    window._mb51Meta=raw[0].meta||null; // [v1.3]
     // rebuild codeMap จาก raw แล้วผ่าน processMb51 version พิเศษ
     var codeMap={};
     for(var i=0;i<raw.length;i++){
@@ -7040,7 +7228,7 @@ window.loadMb51Cloud=async function(){
       var ck=r.code+'||'+bk;
       codeMap[ck]={code:r.code,batch:bk,name:r.name||'',avg:r.avgMonthlyUsage,
         totalIssueQty:totalQty>0?totalQty:estQty,
-        totalIssueVal:r.totalIssueVal||0,
+        totalIssueVal:r.totalIssueVal||0,avg12:r.avg12,netQty:r.netQty,
         lastIssueTime:r.lastIssueDate?new Date(r.lastIssueDate).getTime():0};
     }
     // join กับ invData ตาม code+batch
@@ -7062,33 +7250,161 @@ window.loadMb51Cloud=async function(){
       result.push({code:c.code,name:c.name||nameMap[c.code]||'',batch:c.batch,
         liveStock:invR2.stock,liveValue:invR2.value,warehouses:invR2.warehouses,
         avgMonthlyUsage:avg,lastIssueDate:lastDate,daysSinceLastIssue:days,
-        totalIssueQty:Math.round(c.totalIssueQty),totalIssueVal:c.totalIssueVal,
+        totalIssueQty:Math.round(c.totalIssueQty),totalIssueVal:c.totalIssueVal,avg12:c.avg12,netQty:c.netQty,
         alert:'normal',spanMonths:spanMonths});
     }
     mb51Result=result;
     _refreshMb51Status();
-    window.mb51MonthsMap={};
-    var _csQ2={}, _csS2={};
-    for(var i=0;i<mb51Result.length;i++){
-      var _r2=mb51Result[i];
-      var _mk2=_r2.code+'||'+_r2.batch;
-      window.mb51MonthsMap[_mk2]={avg:_r2.avgMonthlyUsage, ml:_r2.liveMonthsLeft};
-      if(!_csQ2[_r2.code]){_csQ2[_r2.code]=0; _csS2[_r2.code]=0;}
-      _csQ2[_r2.code]+=_r2.totalIssueQty||0;
-      _csS2[_r2.code]+=_r2.liveStock||0;
-    }
-    var _sp2=mb51Result.length>0?(mb51Result[0].spanMonths||6):6;
-    for(var _ck2 in _csQ2){
-      var _avg2=Math.round((_csQ2[_ck2]/_sp2)*100)/100;
-      var _ml2=_avg2>0&&_csS2[_ck2]>0?Math.round((_csS2[_ck2]/_avg2)*10)/10:(_csS2[_ck2]<=0?0:null);
-      window.mb51MonthsMap[_ck2]={avg:_avg2, ml:_ml2};
-    }
+    _mb51BuildMaps(); // [v1.3]
     if(typeof buildInvFilters==='function')buildInvFilters();
     if(typeof renderInv==='function')renderInv();
     if(typeof renderMb51==='function')renderMb51();
     var lbl=document.getElementById('mb51Label');if(lbl)lbl.textContent='MB51 ✓ (cloud)';
   }
 };
+
+// ══ [v1.3] รหัสเก่า-ใหม่ ══════════════════════════════════════
+// ตารางจับคู่เก็บใน cloud (codemap) ไม่ฝังในไฟล์นี้ เพราะไฟล์อยู่บน GitHub สาธารณะ
+var codeMapRows=[], codeMapInfo=null, onPage=1, onSort={col:'oldValue',dir:-1}, ON_PS=30;
+
+function _onCodes(v){return String(v==null?'':v).replace(/-/g,'').match(/\d{10}/g)||[];}
+
+function _onParse(buf){
+  var wb=XLSX.read(buf,{type:'array',cellDates:false}), map={}, skipped=[], found=false;
+  wb.SheetNames.forEach(function(sn){
+    var rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:'',raw:true,blankrows:true}), h=-1, cO,cN,cG,cM;
+    for(var i=0;i<Math.min(rows.length,15)&&h<0;i++){
+      var hd=rows[i].map(function(v){return String(v).replace(/\s/g,'');});
+      cO=hd.findIndex(function(v){return /รหัส.*(เก่า|เดิม)/.test(v)&&!/ใหม่/.test(v)&&!/ชื่อ/.test(v);});
+      cN=hd.findIndex(function(v){return /รหัส.*ใหม่/.test(v)&&!/เก่า|เดิม/.test(v)&&!/ชื่อ/.test(v);});
+      if(cO>=0&&cN>=0){h=i;cG=hd.findIndex(function(v){return /กลุ่ม|ประเภท|หมวด/.test(v);});cM=hd.findIndex(function(v){return /ชื่อ|คำอธิบาย|รายละเอียด/.test(v);});}
+    }
+    if(h<0) return;
+    found=true;
+    rows.slice(h+1).forEach(function(r,ri){
+      if(!r.some(function(v){return String(v).trim();})) return;
+      var olds=_onCodes(r[cO]), news=_onCodes(r[cN]);
+      if(!olds.length||!news.length){skipped.push(h+2+ri);return;}
+      olds.forEach(function(o){
+        var e=map[o]||(map[o]={o:o,n:[],g:'',nm:''});
+        news.forEach(function(x){if(x!==o&&e.n.indexOf(x)<0)e.n.push(x);});
+        if(cG>=0&&!e.g)e.g=String(r[cG]||'').trim();
+        if(cM>=0&&!e.nm)e.nm=String(r[cM]||'').trim();
+      });
+    });
+  });
+  if(!found) throw new Error('ไม่พบหัวคอลัมน์ "รหัสเก่า" (หรือ "รหัสเดิม") และ "รหัสใหม่"');
+  var out=Object.values(map).filter(function(e){return e.n.length;});
+  if(!out.length) throw new Error('ไม่พบคู่รหัส 10 หลักในไฟล์');
+  return {rows:out,skipped:skipped};
+}
+
+async function handleCodeMap(event){
+  var file=event.target.files[0]; event.target.value='';
+  if(!file) return;
+  try{
+    var p=_onParse(await _mb51ReadFile(file));
+    var had={},now={}; codeMapRows.forEach(function(r){had[r.o]=1;}); p.rows.forEach(function(r){now[r.o]=1;});
+    var add=p.rows.filter(function(r){return !had[r.o];}).length, gone=codeMapRows.filter(function(r){return !now[r.o];}).length;
+    var w=[]; if(p.skipped.length)w.push('ข้ามแถวที่ '+p.skipped.slice(0,20).join(', ')+(p.skipped.length>20?' …':'')+' เพราะไม่มีรหัส 10 หลักครบทั้งเก่าและใหม่');
+    if(gone)w.push('รหัสเก่า '+gone+' รหัสที่มีอยู่เดิมไม่อยู่ในไฟล์นี้ และจะหายจากตาราง');
+    _v13Mo('ตรวจก่อนบันทึกรหัสเก่า-ใหม่','<div style="line-height:1.8">ไฟล์ '+_h(file.name)+'<br>รหัสเก่า <b>'+p.rows.length+'</b> รหัส'+(codeMapRows.length?' (เพิ่มใหม่ '+add+')':'')+'</div>'+_v13Warn(w),
+      [{label:codeMapRows.length?'แทนตารางเดิม':'บันทึก',main:true,fn:function(){
+        codeMapRows=p.rows; codeMapInfo={date:Date.now()}; onPage=1; _onGroups(); renderOldNew();
+        if(window.fbSave) _cloudSave('รหัสเก่า-ใหม่',[window.fbSave('codemap',{rows:codeMapRows,date:codeMapInfo.date})]);
+      }},{label:'ยกเลิก'}]);
+  }catch(err){ _v13Mo('อ่านไฟล์รหัสเก่า-ใหม่ไม่สำเร็จ','<div>'+_h(err.message)+'</div>',[{label:'ปิด'}]); }
+}
+
+window.loadCodeMapCloud=async function(){
+  var d=await window.fbLoad('codemap');
+  if(!d||!d.rows) return;
+  codeMapRows=d.rows; codeMapInfo={date:d.date}; _onGroups(); renderOldNew();
+};
+
+function _onGroups(){
+  var s=document.getElementById('onGroup'),v=s.value;
+  s.innerHTML='<option value="">ทุกกลุ่ม</option>'+[...new Set(codeMapRows.map(function(r){return r.g;}).filter(Boolean))].sort().map(function(g){return '<option value="'+_h(g)+'">'+_h(g)+'</option>';}).join('');
+  s.value=v; if(s.selectedIndex<0)s.value='';
+}
+
+// ยอดจาก MB52 ปัจจุบัน: n45 = Batch N ใน 45 ที่จัดเก็บ (กฎเดียวกับหน้าอื่น), all = ทุกแบทช์ทุกที่จัดเก็บ
+function _onStock(mode){
+  var out={};
+  invData.forEach(function(r){
+    var e=out[r.code]||(out[r.code]={q:0,v:0,u:'',nm:''});
+    if(!e.u)e.u=r.unit||''; if(!e.nm)e.nm=r.name||'';
+    if(mode==='n45'&&r.batch&&r.batch!=='N') return;
+    var ws=Object.keys(r.whStock||{});
+    if(!ws.length){e.q+=r.stock||0;e.v+=r.value||0;return;}
+    ws.forEach(function(w){
+      if(mode==='n45'&&w!==''&&!DEFAULT_WH.has(w)) return;
+      e.q+=parseFloat(r.whStock[w])||0; e.v+=parseFloat((r.whValue||{})[w])||0;
+    });
+  });
+  Object.keys(out).forEach(function(k){out[k].q=Math.round(out[k].q*1000)/1000;out[k].v=Math.round(out[k].v*100)/100;});
+  return out;
+}
+
+function _onRows(){
+  var st=_onStock(document.getElementById('onScope').value), none={q:0,v:0,u:'',nm:''};
+  return codeMapRows.map(function(m){
+    var o=st[m.o]||none, news=m.n.map(function(c){return {code:c,q:(st[c]||none).q};});
+    var nq=Math.round(news.reduce(function(a,x){return a+x.q;},0)*1000)/1000;
+    return {old:m.o,name:o.nm||nameMap[m.o]||m.nm||'',group:m.g||'',unit:o.u,news:news,oldStock:o.q,oldValue:o.v,newStock:nq,
+      status:o.q>0?'left':nq>0?'done':'nonew'};
+  });
+}
+function _onFiltered(all){
+  var q=document.getElementById('onSearch').value.trim().toLowerCase(),g=document.getElementById('onGroup').value,s=document.getElementById('onStatus').value;
+  return all.filter(function(r){
+    return (!g||r.group===g)&&(!s||r.status===s)&&(!q||r.old.includes(q)||r.name.toLowerCase().includes(q)||r.news.some(function(x){return x.code.includes(q);}));
+  }).sort(function(a,b){
+    var x=onSort.col==='news'?a.news[0].code:a[onSort.col],y=onSort.col==='news'?b.news[0].code:b[onSort.col];
+    return x<y?-onSort.dir:x>y?onSort.dir:a.old<b.old?-1:1;
+  });
+}
+var ON_STATUS={left:['เบิกรหัสเก่าก่อน','var(--accent3)'],done:['ใช้รหัสใหม่','var(--teal)'],nonew:['หมดทั้งสองรหัส','var(--accent2)']};
+
+function renderOldNew(){
+  var body=document.getElementById('onBody'); if(!body) return;
+  var stats=document.getElementById('onStats'), info=document.getElementById('onInfo');
+  if(!codeMapRows.length){
+    stats.innerHTML=''; info.textContent=''; document.getElementById('onCount').textContent='';
+    document.getElementById('onPi').textContent=''; document.getElementById('onPbtns').innerHTML='';
+    body.innerHTML='<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--muted)">ยังไม่มีตารางจับคู่ กด "อัปโหลดตารางรหัส" แล้วเลือกไฟล์ Excel ที่มีคอลัมน์ รหัสเก่า และ รหัสใหม่</td></tr>';
+    return;
+  }
+  var all=_onRows(), left=all.filter(function(r){return r.status==='left';}), n=function(x){return x.toLocaleString(undefined,{maximumFractionDigits:3});};
+  var card=function(c,l,v,s){return '<div class="sc '+c+'"><div class="sc-label">'+l+'</div><div class="sc-val">'+v+'</div><div style="font-size:.78rem;color:var(--muted);margin-top:6px">'+s+'</div></div>';};
+  stats.innerHTML=card('y','รหัสเก่าที่ยังมีของ',left.length,'จาก '+all.length+' รหัส')
+    +card('p','มูลค่ารหัสเก่าคงเหลือ',Math.round(left.reduce(function(a,r){return a+r.oldValue;},0)).toLocaleString(),'บาท')
+    +card('teal','รหัสเก่าหมดแล้ว',all.length-left.length,Math.round((all.length-left.length)/all.length*100)+'% ของรหัสเก่า')
+    +card('r','หมดทั้งรหัสเก่าและใหม่',all.filter(function(r){return r.status==='nonew';}).length,'รหัส');
+  var dt=codeMapInfo&&codeMapInfo.date?_mb51DayStr(Math.floor((codeMapInfo.date+7*3600000)/86400000)):'–';
+  info.textContent='ยอดจาก '+document.getElementById('mb52Date').textContent+' (วันที่อัปโหลด) · ตารางจับคู่อัปเดต '+dt+(invData.length?'':' · ยังไม่มีข้อมูล MB52 ยอดจึงเป็น 0');
+  var rows=_onFiltered(all),pages=Math.max(1,Math.ceil(rows.length/ON_PS)); if(onPage>pages)onPage=pages;
+  document.getElementById('onCount').textContent=rows.length+' รายการ';
+  body.innerHTML=rows.slice((onPage-1)*ON_PS,onPage*ON_PS).map(function(r){
+    var s=ON_STATUS[r.status];
+    return '<tr><td class="mono" style="font-weight:700;color:var(--text)">'+_h(r.old)+'</td><td style="font-size:.8rem">'+_h(r.name||'–')+'</td><td style="font-size:.8rem">'+_h(r.group||'–')+'</td>'
+      +'<td class="mono" style="color:var(--text)">'+r.news.map(function(x){return _h(x.code)+(r.news.length>1?' <span style="color:var(--muted)">('+n(x.q)+')</span>':'');}).join('<br>')+'</td>'
+      +'<td class="mono" style="text-align:right;font-weight:700;color:var(--text)">'+n(r.oldStock)+' '+_h(r.unit)+'</td><td class="mono" style="text-align:right">'+r.oldValue.toLocaleString(undefined,{maximumFractionDigits:0})+'</td>'
+      +'<td class="mono" style="text-align:right;color:'+(r.newStock>0?'var(--text)':'var(--accent2)')+'">'+n(r.newStock)+'</td><td><span style="color:'+s[1]+';font-weight:600;font-size:.8rem;white-space:nowrap">'+s[0]+'</span></td></tr>';
+  }).join('')||'<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--muted)">ไม่พบรายการตามตัวกรอง</td></tr>';
+  renderPag('onPi','onPbtns',onPage,pages,rows.length,function(p){onPage=p;renderOldNew();});
+  document.querySelectorAll('th[data-tbl="on"]').forEach(function(th){
+    var me=th.dataset.col===onSort.col, ic=th.querySelector('.si');
+    th.classList.toggle('sorted',me); if(ic)ic.textContent=me?(onSort.dir===1?'↑':'↓'):'↕';
+    th.onclick=function(){if(onSort.col===th.dataset.col)onSort.dir*=-1;else onSort={col:th.dataset.col,dir:1};onPage=1;renderOldNew();};
+  });
+}
+function exportOldNewCSV(){
+  var rows=_onFiltered(_onRows());
+  dlCSV([['รหัสเก่า','ชื่อพัสดุ','กลุ่ม','รหัสใหม่','คงเหลือรหัสเก่า','หน่วย','มูลค่ารหัสเก่า (บาท)','คงเหลือรหัสใหม่','สถานะ']].concat(rows.map(function(r){
+    return [r.old,r.name,r.group,r.news.map(function(x){return x.code;}).join(', '),String(r.oldStock),r.unit,String(r.oldValue),String(r.newStock),ON_STATUS[r.status][0]];
+  })),'old_new_codes.csv');
+}
 
 // ══ ติดตามคอนกรีต ════════════════════════════════════════════
 var CONCRETE_GROUP_KEYWORDS=['เสา','คอน','คาน','สมอบก'];
